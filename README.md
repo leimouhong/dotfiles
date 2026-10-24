@@ -87,39 +87,46 @@ sudo systemctl enable --now rustdesk.service   # 啟動並恢復開機自啟
 
 ## Tailscale
 
-Ubuntu 安裝最後會詢問是否啟用 Tailscale，以及是否選用 **`hetzner`（`100.78.131.72`）** 作為 exit node。兩項預設皆否；略過會保留現有設定。
+Ubuntu 安裝最後會詢問是否啟用 Tailscale，預設否；略過或非互動執行都保留現有設定。選擇啟用後，兩種模式都會啟動背景服務、設定開機自啟，並檢查服務狀態。
 
-- **電腦**：選擇啟用後設定開機自啟。
-- **機器人**：選擇啟用後只啟動本次，取消開機自啟；保留 DNS、不接受其他設備的子網路路由。
-- 選用 Hetzner 時，兩種模式都允許存取本地 LAN。機器人不再使用 `proxy_on` 或 Mac 代理。
+- **電腦**：另外詢問是否選用 **`hetzner`（`100.78.131.72`）** 作為 exit node，預設否。選用時允許存取本地 LAN；不選則保留現有出口設定。
+- **機器人**：只作遠端連線，不提供出口節點選項。新裝及重跑都清除既有 exit node，設定 `--accept-dns=false`、`--accept-routes=false`，上網沿用原有網路出口與 DNS。保留登入身份及其他未指定的偏好，不使用 `proxy_on` 或 Mac 代理。
 
-機器人手動啟動：
+機器人曾出現訂製核心缺少策略路由／`connmark` 支援，選用出口節點後無法上網的情況；因此機器人模式固定不使用出口節點。這個安裝設定不會修補核心相容問題，也不代表已驗證 ROS／DDS 或模型性能。
+
+已安裝及登入的機器人，可只套用網絡設定，不必重跑完整安裝：
 
 ```bash
 sudo systemctl start tailscaled
+sudo tailscale set --exit-node= --exit-node-allow-lan-access=false --accept-dns=false --accept-routes=false
 sudo tailscale up
+sudo systemctl enable tailscaled
+tailscale status
 ```
 
-使用完畢後關閉：
+`--exit-node-allow-lan-access=false` 只與使用出口節點時的 LAN 行為有關；沒有出口節點時不會封鎖本地 LAN。設定會保存，重開機後不必重設；機器人仍需連上有互聯網的網路，才能供外部遠端連線。每台機器人須各自登入 Tailscale，不要複製其他機器人的 Tailscale 狀態檔。
+
+臨時停止背景服務，或恢復運行：
 
 ```bash
-sudo tailscale down
-sudo systemctl stop tailscaled
+sudo systemctl stop tailscaled           # 停止本次服務，下次開機仍會自啟
+sudo systemctl start tailscaled          # 恢復服務
+sudo systemctl disable --now tailscaled  # 停止並取消開機自啟
 ```
 
-`--accept-dns=false`、`--accept-routes=false`、exit node 及 `--exit-node-allow-lan-access=true` 設定會保存，停止服務或重開機後不用重設。連線後可用 `tailscale status` 查看狀態。
+停止服務會中斷經 Tailscale 建立的連線。若使用過 `sudo tailscale down`，重新啟動服務後還需執行 `sudo tailscale up`；`tom`／`exit` 不會切換 Tailscale。
 
-安裝時選用 Hetzner 已設定允許本地 LAN。Tailscale 已連線時，只需切換出口，LAN／DNS／子網路路由偏好都會保留：
+以下出口節點切換只適用於**電腦**：
 
 ```bash
 # 關閉 exit node，恢復使用本機網路出口
-sudo tailscale set --exit-node=
+sudo tailscale set --exit-node= --exit-node-allow-lan-access=false
 
-# 開啟 Hetzner exit node
-sudo tailscale set --exit-node=hetzner
+# 開啟 Hetzner exit node，並保留本地 LAN 存取
+sudo tailscale set --exit-node=hetzner --exit-node-allow-lan-access=true
 ```
 
-機器人平時停止背景服務，以減少虛擬網路介面對 ROS 2／DDS 的影響；不採用背景服務自啟後再 `down`。`tom`／`exit` 不會切換 Tailscale。
+建議在 Mac 上使用 Codex，現場透過網線 SSH、遠端透過各台機器人的 Tailscale IP 開發；需要機器人環境的編譯及測試仍在機器人執行。首次啟用開機自啟後，應檢查上網、網線／Tailscale SSH 及原有機器人功能；執行模型或控制程式時避免大量遠端傳輸。
 
 ## 清理備份
 
@@ -129,3 +136,12 @@ bash scripts/clean-backups.sh             # 刪除符合規則的安裝備份
 ```
 
 只清理可辨識的安裝備份；保留目前配置、歷史紀錄、登入資料及 Tailscale 狀態。
+
+## 安裝流程檢查
+
+```bash
+bash -n ubuntu/install.sh
+python3 -m unittest discover -s tests -v
+```
+
+測試以替代指令檢查 Tailscale 的模式選擇、設定順序及失敗處理，不會連網或修改系統服務；不包含真機開機、ROS／DDS 或模型性能測試。

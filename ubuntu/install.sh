@@ -13,9 +13,10 @@ usage() {
   不加參數    互動選擇；非互動執行必須明確指定模式
 
 電腦模式會安裝 RustDesk，立即啟動背景服務並設定開機自啟。
-兩種模式最後都會詢問是否啟用 Tailscale，以及是否使用
-Hetzner 100.78.131.72 作為出口；非互動執行略過網路設定。
-啟用時：電腦設定開機自啟，機器人只啟動本次、之後手動開啟。
+兩種模式最後都會詢問是否啟用 Tailscale，啟用後設定開機自啟。
+電腦可選 Hetzner 100.78.131.72 作為出口，並允許存取本地 LAN。
+機器人只作遠端連線：清除出口節點、不接管 DNS、不接受子網路路由。
+非互動執行略過網路設定；略過時保留既有設定。
 EOF
 }
 
@@ -113,7 +114,7 @@ configure_tailscale() (
   echo "==> 可選：設定 Tailscale"
   local prompt="是否安裝並啟用 Tailscale（電腦會設定開機自啟）？"
   if [[ "$INSTALL_PROFILE" == robot ]]; then
-    prompt="是否安裝並啟用 Tailscale（機器人只啟動本次，之後手動開啟）？"
+    prompt="是否安裝並啟用 Tailscale（開機自啟、只作遠端連線，清除既有出口節點）？"
   fi
   if ! confirm "$prompt"; then
     echo "   略過 Tailscale，保留目前網路設定。"
@@ -127,13 +128,11 @@ configure_tailscale() (
     sh "$stage/install.sh"
   fi
   if [[ "$INSTALL_PROFILE" == robot ]]; then
-    # 官方套件可能預設自啟；新裝及重跑都取消自啟，但不切斷目前連線。
-    sudo systemctl disable tailscaled
     sudo systemctl start tailscaled
-    # 連線前先保留原本 DNS，避免接收其他設備宣告的子網路路由。
-    sudo tailscale set --accept-dns=false --accept-routes=false
-    echo "   已取消開機自啟。本次啟用後，下次開機需手動執行："
-    echo "   sudo systemctl start tailscaled && sudo tailscale up"
+    # 新裝及重跑都清除出口節點，避免沿用會中斷機器人上網的舊設定。
+    # 未使用出口節點時，allow-lan-access=false 不會封鎖本地 LAN。
+    sudo tailscale set --exit-node= --exit-node-allow-lan-access=false \
+      --accept-dns=false --accept-routes=false
   else
     sudo systemctl enable --now tailscaled
   fi
@@ -144,21 +143,26 @@ configure_tailscale() (
       | python3 -c 'import json, sys; print(json.load(sys.stdin)["BackendState"])')
     case "$backend_state" in
       NeedsLogin|NoState)
-        # 首次登入的 up 會建立偏好，必須明確帶上機器人的 DNS／路由選項。
-        sudo tailscale up --accept-dns=false --accept-routes=false
+        # 首次登入的 up 會建立偏好，明確帶上機器人的出口／DNS／路由選項。
+        sudo tailscale up --exit-node= --exit-node-allow-lan-access=false \
+          --accept-dns=false --accept-routes=false
         ;;
       *) sudo tailscale up ;;
     esac
+    sudo systemctl enable tailscaled
+    echo "   已設定開機自啟；Tailscale 只作遠端連線，上網沿用原有網路出口及 DNS。"
   else
     # 已登入時不帶偏好旗標，保留既有 exit node 等設定。
     sudo tailscale up
+    if confirm "是否使用 Hetzner（100.78.131.72）作為 exit node？N 保留目前出口設定。"; then
+      sudo tailscale set --exit-node=100.78.131.72 --exit-node-allow-lan-access=true
+      echo "   已選用 Hetzner，並允許存取本地 LAN。"
+    else
+      echo "   保留目前出口設定。"
+    fi
   fi
-  if confirm "是否使用 Hetzner（100.78.131.72）作為 exit node？N 保留目前出口設定。"; then
-    sudo tailscale set --exit-node=100.78.131.72 --exit-node-allow-lan-access=true
-    echo "   已選用 Hetzner，並允許存取本地 LAN。"
-  else
-    echo "   保留目前出口設定。"
-  fi
+  sudo systemctl is-enabled --quiet tailscaled
+  sudo systemctl is-active --quiet tailscaled
   sudo tailscale status
 )
 

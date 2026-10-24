@@ -7,3 +7,4 @@ __MACOSX
 .env*
 *_secret*
 *_token*
+__pycache__/
