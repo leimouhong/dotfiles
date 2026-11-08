@@ -164,6 +164,66 @@ fi
 ########################################
 # 套用設定（先取得並驗證全部檔案，再備份及替換）
 ########################################
+# 固定外掛版本；先在暫存區驗證，通過後才由安裝流程替換使用中的檔案。
+prepare_zellij_autolock() {
+  local config_dir="$1" stage="$2"
+  local name="zellij-autolock-0.3.0.wasm"
+  local expected="217e071b785981efda480b279d1a98e86da21971cf0bc7edd45f8b7c6359ab02"
+  local version plugin_file uri line
+  [[ "$config_dir" == /* ]] || config_dir="$PWD/$config_dir"
+  version=$(zellij --version)
+  if [[ ! "$version" =~ ^zellij[[:space:]]+([0-9]+)\.([0-9]+) ]] ||
+     (( BASH_REMATCH[1] == 0 && BASH_REMATCH[2] < 45 )); then
+    echo "autolock 0.3.0 需要 Zellij >= 0.45，請先更新 Zellij。" >&2
+    return 1
+  fi
+
+  autolock_valid() {
+    local header digest
+    [[ -f "$1" ]] || return 1
+    header=$(od -An -tx1 -N8 "$1" | tr -d ' \n') || return 1
+    [[ "$header" == 0061736d01000000 ]] || return 1
+    if command -v sha256sum >/dev/null 2>&1; then
+      digest=$(sha256sum "$1") || return 1
+    else
+      digest=$(shasum -a 256 "$1") || return 1
+    fi
+    [[ "${digest%% *}" == "$expected" ]]
+  }
+
+  plugin_file="$config_dir/plugins/$name"
+  if autolock_valid "$plugin_file"; then
+    cp "$plugin_file" "$stage/$name"
+  else
+    curl -fsSL --retry 3 \
+      "https://github.com/fresh2dev/zellij-autolock/releases/download/0.3.0/zellij-autolock.wasm" \
+      -o "$stage/$name"
+  fi
+  if ! autolock_valid "$stage/$name"; then
+    echo "autolock 下載內容或 SHA-256 不符，保留現有設定及外掛。" >&2
+    return 1
+  fi
+
+  # 使用絕對 file: URI，兼容自訂 XDG 目錄及含空格的路徑。
+  uri="${plugin_file//%/%25}"
+  uri="${uri// /%20}"
+  uri="${uri//#/%23}"
+  uri="${uri//\?/%3F}"
+  uri="${uri//\\/%5C}"
+  uri="${uri//\"/%22}"
+  uri="${uri//$'\n'/%0A}"
+  uri="${uri//$'\r'/%0D}"
+  uri="${uri//$'\t'/%09}"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" == *'autolock location='* ]]; then
+      printf '    autolock location="file:%s" {\n' "$uri"
+    else
+      printf '%s\n' "$line"
+    fi
+  done < "$stage/config.kdl" > "$stage/config.kdl.local"
+  mv "$stage/config.kdl.local" "$stage/config.kdl"
+}
+
 install_mac_configs() (
   set -euo pipefail
   local stage relative name target pending="" backup
@@ -181,10 +241,13 @@ install_mac_configs() (
   done
   zsh -n "$stage/.zprofile"
   zsh -n "$stage/.zshrc"
+  prepare_zellij_autolock "${XDG_CONFIG_HOME:-$HOME/.config}/zellij" "$stage"
   zellij --config "$stage/config.kdl" setup --check
 
-  for name in config.kdl .zprofile .zshrc; do
-    if [[ "$name" == config.kdl ]]; then
+  for name in zellij-autolock-0.3.0.wasm config.kdl .zprofile .zshrc; do
+    if [[ "$name" == *.wasm ]]; then
+      target="${XDG_CONFIG_HOME:-$HOME/.config}/zellij/plugins/$name"
+    elif [[ "$name" == config.kdl ]]; then
       target="${XDG_CONFIG_HOME:-$HOME/.config}/zellij/config.kdl"
     else
       target="$HOME/$name"

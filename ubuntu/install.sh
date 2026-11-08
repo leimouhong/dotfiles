@@ -242,6 +242,66 @@ EOF
 
 # 以函式分段，整個 Ubuntu 安裝只有這個主入口。
 # 子 Shell 讓暫存目錄與 trap 不會影響主安裝流程。
+# 固定外掛版本；先在暫存區驗證，通過後才由安裝流程替換使用中的檔案。
+prepare_zellij_autolock() {
+  local config_dir="$1" stage="$2"
+  local name="zellij-autolock-0.3.0.wasm"
+  local expected="217e071b785981efda480b279d1a98e86da21971cf0bc7edd45f8b7c6359ab02"
+  local version plugin_file uri line
+  [[ "$config_dir" == /* ]] || config_dir="$PWD/$config_dir"
+  version=$(zellij --version)
+  if [[ ! "$version" =~ ^zellij[[:space:]]+([0-9]+)\.([0-9]+) ]] ||
+     (( BASH_REMATCH[1] == 0 && BASH_REMATCH[2] < 45 )); then
+    echo "autolock 0.3.0 需要 Zellij >= 0.45，請先更新 Zellij。" >&2
+    return 1
+  fi
+
+  autolock_valid() {
+    local header digest
+    [[ -f "$1" ]] || return 1
+    header=$(od -An -tx1 -N8 "$1" | tr -d ' \n') || return 1
+    [[ "$header" == 0061736d01000000 ]] || return 1
+    if command -v sha256sum >/dev/null 2>&1; then
+      digest=$(sha256sum "$1") || return 1
+    else
+      digest=$(shasum -a 256 "$1") || return 1
+    fi
+    [[ "${digest%% *}" == "$expected" ]]
+  }
+
+  plugin_file="$config_dir/plugins/$name"
+  if autolock_valid "$plugin_file"; then
+    cp "$plugin_file" "$stage/$name"
+  else
+    curl -fsSL --retry 3 \
+      "https://github.com/fresh2dev/zellij-autolock/releases/download/0.3.0/zellij-autolock.wasm" \
+      -o "$stage/$name"
+  fi
+  if ! autolock_valid "$stage/$name"; then
+    echo "autolock 下載內容或 SHA-256 不符，保留現有設定及外掛。" >&2
+    return 1
+  fi
+
+  # 使用絕對 file: URI，兼容自訂 XDG 目錄及含空格的路徑。
+  uri="${plugin_file//%/%25}"
+  uri="${uri// /%20}"
+  uri="${uri//#/%23}"
+  uri="${uri//\?/%3F}"
+  uri="${uri//\\/%5C}"
+  uri="${uri//\"/%22}"
+  uri="${uri//$'\n'/%0A}"
+  uri="${uri//$'\r'/%0D}"
+  uri="${uri//$'\t'/%09}"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" == *'autolock location='* ]]; then
+      printf '    autolock location="file:%s" {\n' "$uri"
+    else
+      printf '%s\n' "$line"
+    fi
+  done < "$stage/config.kdl" > "$stage/config.kdl.local"
+  mv "$stage/config.kdl.local" "$stage/config.kdl"
+}
+
 install_personal_environment() (
   set -euo pipefail
   CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -258,12 +318,13 @@ install_personal_environment() (
   printf '\n// Ubuntu 個人環境的新窗格\ndefault_shell "/usr/local/bin/tom"\n' >> "$WORK_DIR/config.kdl"
   bash -n "$WORK_DIR/bashrc"
   bash -n "$WORK_DIR/tom"
+  prepare_zellij_autolock "$CONFIG_DIR/zellij" "$WORK_DIR"
   zellij --config "$WORK_DIR/config.kdl" setup --check
 
-  mkdir -p "$CONFIG_DIR/zellij"
+  mkdir -p "$CONFIG_DIR/zellij/plugins"
 
   # 先備份及更新 tom 自己的檔案，不取代原有 Bash / Zellij 設定。
-  for config_name in bashrc zellij/config.kdl profile; do
+  for config_name in zellij/plugins/zellij-autolock-0.3.0.wasm bashrc zellij/config.kdl profile; do
     stage_name="${config_name##*/}"
     if ! cmp -s "$WORK_DIR/$stage_name" "$CONFIG_DIR/$config_name"; then
       if [[ -e "$CONFIG_DIR/$config_name" || -L "$CONFIG_DIR/$config_name" ]]; then

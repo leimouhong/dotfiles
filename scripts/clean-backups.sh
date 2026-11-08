@@ -86,6 +86,8 @@ cleanup_personal_backups() {
   done
   cleanup_config_directory_backups "$config_home/tom/zellij" config.kdl
   cleanup_file_backups "$config_home/zellij/config.kdl"
+  cleanup_file_backups "$config_home/zellij/plugins/zellij-autolock-0.3.0.wasm"
+  cleanup_file_backups "$config_home/tom/zellij/plugins/zellij-autolock-0.3.0.wasm"
   cleanup_config_directory_backups "$config_home/zellij" config.kdl
   cleanup_nvim_backups "$config_home"
 }

@@ -72,6 +72,8 @@ TOM_AUTO_START=0  # 0：手動啟用；1：本機終端自動進入 tom
 
 重新執行安裝器可更新設定，完成後重新進入 `tom` 生效。
 
+Zellij 的 autolock 固定使用 [0.3.0](https://github.com/fresh2dev/zellij-autolock/releases/tag/0.3.0)，需要 Zellij ≥ 0.45。Mac、Ubuntu 及獨立 Zellij 安裝器會先驗證 WebAssembly 標頭與 SHA-256，再存入各自設定目錄的 `plugins/`；設定使用本機路徑，啟動時不再下載。重跑會沿用驗證通過的檔案；下載錯誤或收到 HTML 時保留原設定。更新後請開新 session，首次載入依畫面允許外掛所需權限。
+
 電腦安裝 Fcitx5 後，**登出圖形桌面再登入**；`Ctrl+Space` 切換輸入法，`fcitx5-configtool` 管理拼音。keyd 會備份並部署 [default.conf](ubuntu/keyd/default.conf)，立即啟用並設定開機自啟；按住 `Tab` 配合 `h/j/k/l` 輸入方向鍵，單按仍是 Tab。
 
 RustDesk 僅在電腦模式安裝，使用[官方 `.deb`](https://rustdesk.com/docs/en/client/linux/)，自動選擇 amd64／arm64。首次安裝下載最新穩定版；重跑保留既有版本及設定，並確保背景服務已啟用、開機自啟。關閉視窗或退出 `tom` 不會停止服務。

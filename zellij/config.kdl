@@ -9,11 +9,6 @@ keybinds clear-defaults=true {
     normal {
         // uncomment this and adjust key if using copy_on_select=false
         // bind "Alt c" { Copy; }
-        // Enter 除了送出換行，同時通知 autolock plugin 重新判斷是否該鎖定
-        bind "Enter" {
-            WriteChars "\u{000D}";
-            MessagePlugin "autolock" {};
-        }
     }
     locked {
         bind "Ctrl g" { SwitchToMode "Normal"; }
@@ -203,13 +198,12 @@ keybinds clear-defaults=true {
 // Plugins
 ////////////////////////////////////////
 // 更動 plugin 設定需重啟 zellij 才生效。
-// autolock：偵測到 triggers 內的指令在前景執行時自動切到 Locked 模式，
+// autolock：偵測到 lock_regex 內的指令在前景執行時自動切到 Locked 模式，
 // 讓 nvim / fzf 等程式收到完整按鍵，不會被 zellij 的快捷鍵攔截。
-// 首次啟動需要網路下載 .wasm，之後會走本機快取。
+// 安裝器先驗證固定版本的 .wasm，再改成本機絕對路徑；需要 Zellij >= 0.45。
 plugins {
-    autolock location="https://github.com/fresh2dev/zellij-autolock/releases/latest/download/zellij-autolock.wasm" {
-        triggers "nvim|vim|fzf|zoxide|atuin|lazygit"
-        reaction_seconds "0.3"
+    autolock location="file:~/.config/zellij/plugins/zellij-autolock-0.3.0.wasm" {
+        lock_regex "^(nvim|vim|fzf|zoxide|atuin|lazygit)$"
     }
     tab-bar location="zellij:tab-bar"
     status-bar location="zellij:status-bar"
