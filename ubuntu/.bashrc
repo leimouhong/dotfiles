@@ -61,7 +61,7 @@ else
   }
 
   # 同時兼容字串和陣列形式的 PROMPT_COMMAND，並避免重複註冊。
-  if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a "* ]]; then
+  if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) =~ ^declare[[:space:]]+-[^[:space:]]*a ]]; then
     __dotfiles_history_sync_registered=
     for __dotfiles_prompt_command in "${PROMPT_COMMAND[@]}"; do
       if [[ "$__dotfiles_prompt_command" == __dotfiles_history_sync ]]; then
@@ -74,6 +74,8 @@ else
     fi
     unset __dotfiles_history_sync_registered __dotfiles_prompt_command
   elif [[ ${PROMPT_COMMAND-} != *__dotfiles_history_sync* ]]; then
+    # 上方已處理陣列，此分支保留字串型別。
+    # shellcheck disable=SC2178,SC2128
     PROMPT_COMMAND="__dotfiles_history_sync${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
   fi
 fi
@@ -244,6 +246,7 @@ if command -v zoxide >/dev/null 2>&1; then
     unset _zoxide_tmp
   fi
   if [[ -r "$_zoxide_cache" ]]; then
+    # shellcheck source=/dev/null
     source "$_zoxide_cache"
     alias j='z'
     if declare -F __zoxide_zi >/dev/null 2>&1; then

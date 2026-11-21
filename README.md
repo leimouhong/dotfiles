@@ -12,7 +12,7 @@ bash ubuntu/install.sh --computer   # Ubuntu 電腦
 bash ubuntu/install.sh --robot      # Ubuntu 機器人
 ```
 
-Ubuntu 支援 22.04／24.04、amd64／arm64；省略參數會詢問安裝模式。需要先能連網，安裝過程會使用 `sudo`。
+Ubuntu 電腦與機器人支援 22.04、24.04、26.04 LTS（amd64／arm64）。省略參數會詢問安裝模式。安裝時需要網路及 `sudo`。
 
 也可直接執行 GitHub `main` 上的版本：
 
@@ -146,4 +146,4 @@ bash -n ubuntu/install.sh
 python3 -m unittest discover -s tests -v
 ```
 
-測試以替代指令檢查 Tailscale 的模式選擇、設定順序及失敗處理，不會連網或修改系統服務；不包含真機開機、ROS／DDS 或模型性能測試。
+離線測試涵蓋 Tailscale 的模式選擇與失敗處理，以及 Zellij 外掛驗證、重跑和備份。桌面遠端連線、開機服務與機器人 ROS／DDS 需要實機驗證。

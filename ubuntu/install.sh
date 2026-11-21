@@ -7,6 +7,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 usage() {
   cat <<'EOF'
 用法：bash ubuntu/install.sh [--computer | --robot]
+Ubuntu 22.04、24.04、26.04 LTS（amd64／arm64）
 
   --computer  電腦：共用個人環境 + 桌面／開發套件
   --robot     機器人：共用個人環境，保留系統 Python、ROS 及廠商設定
@@ -350,10 +351,14 @@ install_fcitx5() (
     exit 1
   fi
 
+  local qt_frontends=(fcitx5-frontend-qt5)
+  if [[ "$UBUNTU_CODENAME" == resolute ]]; then
+    qt_frontends+=(fcitx5-frontend-qt6)
+  fi
   sudo apt install -y \
     fcitx5 fcitx5-pinyin fcitx5-chinese-addons fcitx5-config-qt \
     fcitx5-frontend-gtk2 fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 \
-    fcitx5-frontend-qt5 im-config
+    "${qt_frontends[@]}" im-config
 
   # im-config 自行處理桌面啟動及 GTK / Qt / XIM 變數；不寫入 Shell 啟動檔。
   if [[ -f "$HOME/.xinputrc" ]]; then
@@ -502,12 +507,15 @@ if [[ "$INSTALL_PROFILE" == computer ]]; then
   install_fcitx5
 
   echo "==> 安裝 VS Code"
-  wget -qO- https://packages.microsoft.com/keys/microsoft.asc \
-    | gpg --dearmor \
-    | sudo tee /usr/share/keyrings/packages.microsoft.gpg >/dev/null
-  echo "deb [arch=$DPKG_ARCH signed-by=/usr/share/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main" \
-    | sudo tee /etc/apt/sources.list.d/vscode.list >/dev/null
-  sudo apt update -qq
+  # 已有 Microsoft 來源時沿用其簽章金鑰，避免 .sources 與 .list 的 Signed-By 衝突。
+  if ! apt-cache madison code | grep -E 'https://packages\.microsoft\.com/repos/code/?[[:space:]]' >/dev/null; then
+    curl -fsSL --retry 3 https://packages.microsoft.com/keys/microsoft.asc -o "$WORK_DIR/microsoft.asc"
+    gpg --dearmor -o "$WORK_DIR/microsoft.gpg" "$WORK_DIR/microsoft.asc"
+    sudo install -m 0644 "$WORK_DIR/microsoft.gpg" /usr/share/keyrings/packages.microsoft.gpg
+    echo "deb [arch=$DPKG_ARCH signed-by=/usr/share/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main" \
+      | sudo tee /etc/apt/sources.list.d/vscode.list >/dev/null
+    sudo apt update -qq
+  fi
   sudo apt install -y code
 
   echo "==> 安裝 RustDesk 並啟用背景服務"
@@ -564,13 +572,22 @@ _install_tar_binary junegunn/fzf "v$FZF_VER" "fzf-${FZF_VER}-linux_${DPKG_ARCH}.
 # 現代 fzf 可直接產生 shell 整合，不再刪除 ~/.fzf 或保留第二份執行檔。
 
 echo "==> 安裝 eza"
-sudo mkdir -p /etc/apt/keyrings
-wget -qO- https://raw.githubusercontent.com/eza-community/eza/main/deb.asc \
-  | gpg --dearmor \
-  | sudo tee /etc/apt/keyrings/gierens.gpg >/dev/null
-echo "deb [signed-by=/etc/apt/keyrings/gierens.gpg] http://deb.gierens.de stable main" \
-  | sudo tee /etc/apt/sources.list.d/gierens.list >/dev/null
-sudo apt update -qq && sudo apt install -y eza
+case "$UBUNTU_CODENAME" in
+  noble|resolute)
+    sudo apt install -y eza
+    ;;
+  *)
+    # Ubuntu 22.04 的 universe 沒有 eza。
+    sudo mkdir -p /etc/apt/keyrings
+    wget -qO- https://raw.githubusercontent.com/eza-community/eza/main/deb.asc \
+      | gpg --dearmor \
+      | sudo tee /etc/apt/keyrings/gierens.gpg >/dev/null
+    echo "deb [signed-by=/etc/apt/keyrings/gierens.gpg] https://deb.gierens.de stable main" \
+      | sudo tee /etc/apt/sources.list.d/gierens.list >/dev/null
+    sudo apt update -qq
+    sudo apt install -y eza
+    ;;
+esac
 
 echo "==> 安裝 zoxide"
 curl -fsSL --retry 3 https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh -o "$WORK_DIR/zoxide-install.sh"
