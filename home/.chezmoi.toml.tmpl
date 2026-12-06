@@ -1,0 +1,14 @@
+sourceDir = {{ .chezmoi.workingTree | quote }}
+lessInteractive = true
+
+[git]
+    autoAdd = false
+    autoCommit = false
+    autoPush = false
+
+[data]
+{{- $role := "computer" }}
+{{- if eq .chezmoi.os "darwin" }}
+{{-   $role = ternary "laptop" "desktop" (contains "InternalBattery" (output "/usr/bin/pmset" "-g" "batt")) }}
+{{- end }}
+    deviceType = {{ dig "deviceType" $role . | quote }}

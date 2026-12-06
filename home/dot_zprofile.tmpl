@@ -1,0 +1,12 @@
+# 登入 shell 先載入 Homebrew，再讓 uv 的使用者 Python 命令優先。
+for _brew in {{ if eq .chezmoi.arch "arm64" }}/opt/homebrew{{ else }}/usr/local{{ end }}/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+  if [[ -x "$_brew" ]]; then
+    eval "$("$_brew" shellenv)"
+    break
+  fi
+done
+unset _brew
+
+typeset -U PATH path
+[[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
+export UV_MANAGED_PYTHON=1

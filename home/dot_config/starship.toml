@@ -1,0 +1,202 @@
+# 加大超時
+command_timeout = 2000
+
+# 兩行提示符
+format = """
+[](fg:blue)$os$username$hostname[](fg:blue bg:light)$directory[](fg:light bg:dark)$git_branch$git_status$git_metrics[](fg:dark bg:bg)$conda$python$c$java$nodejs$rust[](fg:bg bg:none)$fill$status$jobs$cmd_duration$battery$time
+[╰─](fg:dim)$character"""
+
+# -------------------------
+# 主題色盤
+# -------------------------
+palette = "neon"
+
+[palettes.neon]
+dark  = "#111827"
+bg    = "#0B1220"
+dim   = "#6B7280"
+blue  = "#5ED7FF"
+pink  = "#ff58f4"
+light = "#9e82f4"
+good  = "#34D399"
+warn  = "#FBBF24"
+bad   = "#FB7185"
+
+# -------------------------
+# 提示符號
+# -------------------------
+[character]
+success_symbol = "[❯](fg:good bold)"
+error_symbol   = "[❯](fg:bad bold)"
+vimcmd_symbol  = "[❮](fg:blue bold)"
+
+# -------------------------
+# OS / User / Host
+# -------------------------
+[os]
+disabled = false
+style = "fg:dark bg:blue bold"
+format = "[$symbol]($style)"
+
+[os.symbols]
+Macos = "󰀵 "
+
+[username]
+show_always = true
+style_user = "fg:dark bg:blue bold"
+style_root = "fg:dark bg:bad bold"
+format = "[ $user]($style)"
+
+[hostname]
+ssh_only = false
+style = "fg:dark bg:blue bold"
+format = "[@$hostname ]($style)"
+
+# -------------------------
+# Kubernetes
+# -------------------------
+[kubernetes]
+disabled = true
+symbol = "󱃾 "
+style = "fg:warn"
+format = "[$symbol$context( \\($namespace\\))]($style) "
+
+# -------------------------
+# 目錄
+# -------------------------
+[directory]
+truncation_length = 0
+style = "fg:dark bg:light bold"
+read_only = " "
+format = "[  $path$read_only ]($style)"
+
+# -------------------------
+# Git
+# -------------------------
+[git_branch]
+symbol = " "
+style = "fg:light bg:dark bold"
+format = "[ $symbol$branch ]($style)"
+
+[git_status]
+style = "fg:warn bg:dark bold"
+format = "[\\[$all_status$ahead_behind\\] ]($style)"
+conflicted = "[💥 ](fg:bad bg:dark bold)"
+ahead = "[⇡${count}](fg:good bg:dark bold)"
+behind = "[⇣${count}](fg:blue bg:dark bold)"
+diverged = "[⇕⇡${ahead_count}⇣${behind_count}](fg:light bg:dark bold)"
+staged = "[●${count}](fg:good bg:dark bold)"
+modified = "[✚${count}](fg:warn bg:dark bold)"
+untracked = "[…](fg:blue bg:dark bold)"
+stashed = "[⚑](fg:light bg:dark bold)"
+renamed = "[»](fg:good bg:dark bold)"
+deleted = "[✘](fg:bad bg:dark bold)"
+
+# 顯示 git 行數變化
+[git_metrics]
+disabled = false
+added_style = "fg:good bg:dark bold"
+deleted_style = "fg:bad bg:dark bold"
+format = "[ +$added -$deleted ](fg:dim bg:dark bold)"
+
+# -------------------------
+# Conda / 語言版本
+# -------------------------
+[conda]
+symbol = "🅒 "
+style = "fg:good bg:bg bold"
+format = "[ $symbol$environment ]($style)"
+ignore_base = false
+
+[python]
+symbol = " "
+style = "fg:blue bg:bg bold"
+format = "[ $symbol$version( \\($virtualenv\\)) ]($style)"
+
+[c]
+symbol = " "
+detect_extensions = ["c","h"]
+style = "fg:warn bg:bg bold"
+format = "[ $symbol$version ]($style)"
+
+[java]
+symbol = " "
+style = "fg:light bg:bg bold"
+format = "[ $symbol$version ]($style)"
+
+[nodejs]
+symbol = " "
+style = "fg:good bg:bg bold"
+format = "[ $symbol$version ]($style)"
+
+[rust]
+symbol = " "
+style = "fg:bad bg:bg bold"
+format = "[ $symbol$version ]($style)"
+
+# -------------------------
+# 填充
+# -------------------------
+[fill]
+symbol = " "
+
+# -------------------------
+# 退出碼狀態
+# -------------------------
+[status]
+disabled = false
+success_symbol = ""
+symbol = "✖ "
+style = "fg:bad bold"
+format = "[$symbol$common_meaning$signal_name]($style) "
+recognize_signal_code = true
+
+# -------------------------
+# 背景工作
+# -------------------------
+[jobs]
+symbol = " "
+style = "fg:light bold"
+number_threshold = 1
+format = "[$symbol$number]($style) "
+
+# -------------------------
+# 指令時間
+# -------------------------
+[cmd_duration]
+min_time = 100
+show_milliseconds = true
+style = "fg:pink bold"
+format = "[󱎫 $duration]($style) "
+
+# -------------------------
+# 電池
+# -------------------------
+[battery]
+full_symbol = "󰁹 "
+charging_symbol = "󰂄 "
+discharging_symbol = "󰂂 "
+unknown_symbol = "󰂑 "
+empty_symbol = "󰂎 "
+disabled = false
+
+[[battery.display]]
+threshold = 10
+style = "fg:bad bold"
+
+[[battery.display]]
+threshold = 20
+style = "fg:warn bold"
+
+[[battery.display]]
+threshold = 100
+style = "fg:good bold"
+
+# -------------------------
+# 時間
+# -------------------------
+[time]
+disabled = false
+time_format = "%T"
+style = "fg:dim"
+format = "[ $time]($style)"

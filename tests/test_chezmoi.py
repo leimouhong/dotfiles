@@ -1,0 +1,184 @@
+"""Use real chezmoi, private homes, and a tiny checksum-pinned offline external."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+WASM = b"\x00asm\x01\x00\x00\x00"
+DIGEST = "217e071b785981efda480b279d1a98e86da21971cf0bc7edd45f8b7c6359ab02"
+URL = "https://github.com/fresh2dev/zellij-autolock/releases/download/0.3.0/zellij-autolock.wasm"
+PLUGIN = ".config/zellij/plugins/zellij-autolock-0.3.0.wasm"
+ON_MAC = unittest.skipUnless(sys.platform == "darwin", "macOS installer")
+
+
+class ChezmoiTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.home = self.tmp / "home #50%"
+        self.home.mkdir()
+        self.repo = self.tmp / "checkout"
+        for name in ("home", "mac", "ubuntu/nvim/config", "zellij"):
+            shutil.copytree(ROOT / name, self.repo / name)
+        shutil.copyfile(ROOT / ".chezmoiroot", self.repo / ".chezmoiroot")
+        self.asset = self.tmp / "asset.wasm"
+        self.asset.write_bytes(WASM)
+        manifest = self.repo / "home/dot_config/zellij/.chezmoiexternal.toml.tmpl"
+        source = manifest.read_text()
+        self.assertEqual(source.count(DIGEST), 1)
+        self.assertEqual(source.count(URL), 1)
+        manifest.write_text(source.replace(DIGEST, hashlib.sha256(WASM).hexdigest())
+                            .replace(URL, self.asset.as_uri()))
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(
+            ("XDG_", "CHEZMOI_", "GIT_CONFIG_", "HOMEBREW_BUNDLE_"))}
+        for k in ("ZDOTDIR", "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
+            self.env.pop(k, None)
+        self.env.update(HOME=str(self.home), XDG_CACHE_HOME=str(self.tmp / "cache"),
+                        GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+
+    def cmd(self, *args, ok=True, env=None):
+        proc = subprocess.run(args, env=self.env if env is None else env, cwd=self.repo,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=45)
+        if ok:
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        else:
+            self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        return proc.stdout + proc.stderr
+
+    def installer(self, mode="--config-only", **kwargs):
+        return self.cmd("bash", "mac/install.sh", mode, **kwargs)
+
+    def test_linux_and_robot_own_no_chezmoi_targets(self):
+        self.cmd("chezmoi", "-S", str(self.repo), "init")
+        for arch, role in (("amd64", "computer"), ("arm64", "robot")):
+            data = json.dumps({"chezmoi": {"os": "linux", "arch": arch}, "deviceType": role})
+            self.assertEqual(self.cmd("chezmoi", "--override-data", data, "managed"), "")
+        self.assertFalse((self.home / ".zshrc").exists())
+
+    @ON_MAC
+    def test_fresh_install_repeat_and_device_templates(self):
+        self.installer("--preview")
+        self.assertFalse((self.home / ".zshrc").exists())
+        self.installer()
+        self.assertEqual((self.home / PLUGIN).read_bytes(), WASM)
+        self.assertIn((self.home / PLUGIN).as_uri().replace("file://", "file:"),
+                      (self.home / ".config/zellij/config.kdl").read_text())
+        for name in (".codex/config.toml", ".claude/settings.json"):
+            self.assertEqual((self.home / name).stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.cmd("chezmoi", "status", "--include=files"), "")
+        self.asset.unlink()
+        self.installer()
+        for arch, prefix in (("amd64", "/usr/local"), ("arm64", "/opt/homebrew")):
+            data = json.dumps({"chezmoi": {"arch": arch, "hostname": "test-host"}, "deviceType": "desktop"})
+            shell = self.cmd("chezmoi", "--override-data", data, "cat", str(self.home / ".zshrc"))
+            self.assertIn("for _prefix in " + prefix, shell)
+            self.assertIn("test-host", shell)
+            self.assertIn("desktop", shell)
+
+    @ON_MAC
+    def test_existing_private_configuration_and_conflict(self):
+        for name in (".codex/config.toml", ".codex/auth.json", ".claude/settings.json",
+                     ".claude/keybindings.json", ".ssh/config", ".gitconfig", ".zshrc"):
+            p = self.home / name
+            p.parent.mkdir(mode=0o700, exist_ok=True)
+            p.write_text("local-only\n")
+        self.installer(ok=False)
+        self.assertFalse((self.home / ".config/ghostty/config.ghostty").exists())
+        self.assertEqual((self.home / ".zshrc").read_text(), "local-only\n")
+        self.assertNotIn("local-only", self.cmd("chezmoi", "diff", str(self.home / ".config/git")))
+        managed = self.cmd("chezmoi", "managed", "--include=files").splitlines()
+        self.assertFalse(any(x.startswith((".codex/", ".ssh/", ".claude/")) for x in managed))
+        (self.home / ".zshrc").unlink()
+        self.installer()
+        self.assertEqual((self.home / ".codex/config.toml").read_text(), "local-only\n")
+        self.assertEqual((self.home / ".claude/settings.json").read_text(), "local-only\n")
+        self.assertEqual((self.home / ".codex").stat().st_mode & 0o777, 0o700)
+
+    @ON_MAC
+    def test_bad_external_and_link_do_not_modify_home(self):
+        self.asset.write_bytes(b"<html>wrong file</html>")
+        self.installer(ok=False)
+        self.assertFalse((self.home / ".zshrc").exists())
+        self.asset.write_bytes(WASM)
+        (self.home / ".zshrc").symlink_to(self.asset)
+        self.installer(ok=False)
+        self.assertTrue((self.home / ".zshrc").is_symlink())
+        self.assertEqual(self.asset.read_bytes(), WASM)
+
+    @ON_MAC
+    def test_standalone_manages_only_zellij(self):
+        self.cmd("bash", "zellij/install.sh")
+        self.assertTrue((self.home / PLUGIN).is_file())
+        self.assertFalse((self.home / ".zshrc").exists())
+        self.assertFalse((self.home / ".config/git/config").exists())
+
+    @ON_MAC
+    def test_defaults_only_changes_selected_keys_and_restores_absence(self):
+        # Keep every read and write inside this fake defaults database.
+        tools = self.tmp / "bin"
+        tools.mkdir()
+        stub = tools / "defaults"
+        stub.write_text("""#!/bin/sh
+file="$HOME/pref.$2.$3"
+case "$1" in
+  read) cat "$file" ;;
+  read-type) echo 'Type is boolean' ;;
+  write) if [ "$5" = true ]; then echo 1; else echo 0; fi > "$file" ;;
+  delete) rm "$file" ;;
+esac
+""")
+        stub.chmod(0o755)
+        env = dict(self.env, PATH=str(tools) + ":" + self.env["PATH"])
+        show = self.home / "pref.com.apple.finder.ShowPathbar"
+        dock = self.home / "pref.com.apple.dock.autohide"
+        show.write_text("0\n")
+        dock.write_text("1\n")
+        self.cmd("bash", "mac/defaults.sh", "--check", env=env)
+        self.assertEqual(show.read_text(), "0\n")
+        self.cmd("bash", "mac/defaults.sh", "--apply", env=env)
+        backups = list((self.home / ".local/state/dotfiles-backups").glob("defaults-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(show.read_text(), "1\n")
+        self.cmd("bash", "mac/defaults.sh", "--restore", str(backups[0]), env=env)
+        self.assertEqual(show.read_text(), "0\n")
+        self.assertEqual(dock.read_text(), "1\n")
+        self.assertFalse((self.home / "pref.NSGlobalDomain.AppleShowAllExtensions").exists())
+
+    @ON_MAC
+    def test_keep_existing_chezmoi_source(self):
+        other = self.tmp / "personal"
+        other.mkdir()
+        config = self.home / ".config/chezmoi/chezmoi.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(f'sourceDir = "{other}"\n')
+        self.assertIn("已有其他", self.installer(ok=False))
+        self.assertEqual(config.read_text(), f'sourceDir = "{other}"\n')
+        self.assertFalse((self.home / ".zshrc").exists())
+
+    @ON_MAC
+    def test_remote_entry_clones_once_and_reuses_checkout(self):
+        # Redirect this one public Git URL to a local committed fixture.
+        self.cmd("git", "init", "-q", "-b", "main")
+        self.cmd("git", "add", ".")
+        self.cmd("git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                 "commit", "-qm", "fixture")
+        env = dict(self.env, GIT_CONFIG_COUNT="1",
+                   GIT_CONFIG_KEY_0=f"url.{self.repo.as_uri()}.insteadOf",
+                   GIT_CONFIG_VALUE_0="https://github.com/leimouhong/dotfiles.git")
+        entry = self.tmp / "downloaded.sh"
+        shutil.copyfile(self.repo / "mac/install.sh", entry)
+        self.cmd("bash", str(entry), "--config-only", env=env)
+        self.assertTrue((self.home / ".local/share/chezmoi/.git").is_dir())
+        self.cmd("bash", str(entry), "--config-only", env=env)
+
+
+if __name__ == "__main__":
+    unittest.main()

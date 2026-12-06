@@ -1,0 +1,27 @@
+brew "chezmoi"
+brew "zinit"
+brew "bat"
+brew "btop"
+brew "dust"
+brew "git-delta"
+brew "uv"
+brew "eza"
+brew "fzf"
+brew "fd"
+brew "zoxide"
+brew "starship"
+brew "fastfetch"
+brew "ripgrep"
+brew "neovim"
+brew "tree-sitter-cli"
+brew "lazygit"
+brew "zellij"
+
+def installed_app?(name)
+  ["/Applications", File.expand_path("~/Applications")].any? { |dir| File.directory?(File.join(dir, name)) }
+end
+
+cask "ghostty" unless installed_app?("Ghostty.app")
+cask "font-jetbrains-mono-nerd-font"
+cask "codex" unless system("which", "codex", out: File::NULL)
+cask "claude-code" unless system("which", "claude", out: File::NULL)

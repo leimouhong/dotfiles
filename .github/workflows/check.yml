@@ -1,0 +1,25 @@
+name: dotfiles
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: macOS test dependencies
+        if: runner.os == 'macOS'
+        run: brew install chezmoi zellij gitleaks shellcheck
+      - name: Ubuntu tests
+        if: runner.os == 'Linux'
+        run: |
+          sh -c "$(curl -fsSL https://get.chezmoi.io)" -- -b "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: python3 -m unittest discover -s tests -v
+      - if: runner.os == 'macOS'
+        run: |
+          shellcheck mac/install.sh mac/defaults.sh
+          gitleaks dir --redact --no-banner .

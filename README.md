@@ -1,6 +1,6 @@
 # dotfiles
 
-macOS、Ubuntu 電腦與機器人的個人終端環境。
+兩台 Mac 用 chezmoi 共用個人配置。Ubuntu 電腦與機器人沿用各自的安裝模式。
 
 ## 安裝
 
@@ -33,11 +33,38 @@ bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubu
 | ROS 2 Humble | 僅 22.04 | 不安裝／不自動載入 |
 | keyd | 安裝、套用映射並開機自啟 | 不安裝 |
 
-機器人保留原有系統 Python、ROS 及廠商設定；個人工具的 Python 由 uv 獨立管理。Mac 使用 Zsh，會先取得並檢查 Zsh／Zellij 設定，再備份及更新；下載或檢查失敗時保留原檔。Mac 以 uv 設定使用者預設 Python 3.12，最後啟用 Tailscale。
+機器人保留系統 Python、ROS 及廠商設定，個人工具使用 uv 的獨立環境。Ubuntu 的 Claude Code 由 npm 安裝，安裝失敗時會繼續其餘步驟，最後顯示重試指令。
 
-Claude Code 採用[官方支援的安裝方式](https://code.claude.com/docs/en/setup)：Mac 用 Homebrew，兩種 Ubuntu 模式用 npm。保留既有安裝、設定及登入資料；執行 `claude`，首次使用依提示登入。
+## Mac 配置與更新
 
-Claude 安裝失敗時會繼續其餘設定及 Tailscale 步驟，最後顯示重試指令並回報失敗。安裝成功不代表服務可用，仍受 Anthropic 地區及帳號限制。
+新 Mac 執行上方的一鍵指令。安裝器會準備 Homebrew、chezmoi、Brewfile 軟件、nvm、uv Python 3.12 和 Neovim providers。已有的 Python 選擇及 Tailscale 連線沿用本機設定。需要連線時可在完整安裝指令後加上 `--tailscale`。Codex 及 Claude Code 在每台 Mac 各自登入。
+
+| 配置 | 共用內容 | 每台 Mac 自行保存 |
+| --- | --- | --- |
+| Zsh、Starship、Ghostty | Shell、提示符、字體及快捷鍵 | 主機與角色的 Zsh 補充檔 |
+| Zellij、Neovim | 快捷鍵、autolock、LazyVim 插件與補全，首次安裝的版本鎖 | 工作階段、快取、後續插件鎖定及其他自訂 Lua 檔 |
+| Git | XDG Git 設定中的 delta 顯示偏好及 ignore | `~/.gitconfig` 的身分、簽署與憑證設定 |
+| Codex、Claude Code | 首次建立 Codex 主題及 Claude 回覆偏好 | 已有設定、插件快捷鍵、權限、專案信任、登入與歷史 |
+
+`.chezmoiroot` 指向 `home/`。從 checkout 安裝會沿用這份 checkout；下載入口在新機 clone 到 `~/.local/share/chezmoi`，之後只快轉乾淨的 `main`。以下指令在 checkout 根目錄執行：
+
+```bash
+git pull --ff-only                 # 更新來源
+bash mac/install.sh --preview     # 初始化管理工具、顯示會變更的路徑
+chezmoi diff --include=files      # 檢查實際內容差異
+bash mac/install.sh --config-only # 驗證、備份、套用配置
+chezmoi verify --include=files    # 離開碼 0 表示檔案一致
+```
+
+遇到已存在且內容不同的檔案，首次接管會逐項詢問；非互動模式遇到現存檔案的差異就先停止。可用 `chezmoi merge ~/.zshrc` 合併本機和來源內容，再預覽。安裝器遇到符號連結會列出路徑供核對。自訂 `XDG_CONFIG_HOME`、`ZDOTDIR`、`CODEX_HOME` 或 `CLAUDE_CONFIG_DIR` 時，先用 `chezmoi managed` 檢視適用目標。自訂 Zellij 目錄可繼續使用獨立入口。
+
+模板按作業系統及 CPU 選路徑。裝置類型初次依內置電池設成 `laptop` 或 `desktop`，可用 `chezmoi edit-config` 修改本機的 `data.deviceType`。需要個別設定時，在 `~/.config/dotfiles/roles/<裝置類型>.zsh` 或 `~/.config/dotfiles/hosts/<主機名>.zsh` 加入內容。主機名用 `chezmoi execute-template '{{ .chezmoi.hostname }}'` 查詢。
+
+**回滾。** 安裝器在 `~/.local/state/dotfiles-backups/apply-*/` 存下這次改動前的檔案；自訂 `XDG_STATE_HOME` 時會跟隨該路徑。舉例，將安裝器印出的備份目錄設為 `backup` 後，執行 `cp -p "$backup/files/.zshrc" ~/.zshrc` 即可還原該檔。`new-files.txt` 列出原先不存在的目標，依實際套用結果逐項核對。要讓共用版本也回退，在 Git 還原對應來源變更後重新預覽及套用。
+
+**系統偏好。** `bash mac/defaults.sh --check` 可查閱顯示副檔名、Finder 路徑列及 Dock 自動隱藏。用 `--apply` 套用，或在完整安裝加上 `--defaults`。用 `bash mac/defaults.sh --restore 備份檔` 還原這次調整的鍵。第二台 Mac 啟用「遠端登入」後，可透過 `ssh -t 使用者@新Mac` 登入，再執行同一條 Mac 安裝指令。
+
+公開倉庫只收錄逐檔審查過的配置。SSH 金鑰、Keychain、API key、Tailscale 身份、`~/.codex/auth.json` 和本機覆寫都由各裝置保管。Git commit 和 push 由使用者明確執行。
 
 ## Ubuntu 日常使用
 
@@ -146,4 +173,4 @@ bash -n ubuntu/install.sh
 python3 -m unittest discover -s tests -v
 ```
 
-離線測試涵蓋 Tailscale 的模式選擇與失敗處理，以及 Zellij 外掛驗證、重跑和備份。桌面遠端連線、開機服務與機器人 ROS／DDS 需要實機驗證。
+測試需安裝 chezmoi；Mac 測試另需 Zellij ≥ 0.45。Mac 使用臨時家目錄測試安裝、衝突、私有設定保留與重跑。Ubuntu 離線測試涵蓋 Tailscale 的模式選擇與失敗處理，以及 Zellij 外掛驗證、重跑和備份。桌面遠端連線、開機服務與機器人 ROS／DDS 需要實機驗證。

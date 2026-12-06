@@ -1,0 +1,12 @@
+{{- $name := "zellij-autolock-0.3.0.wasm" -}}
+{{- $path := joinPath .chezmoi.homeDir ".config/zellij/plugins" $name -}}
+{{- $sha := "217e071b785981efda480b279d1a98e86da21971cf0bc7edd45f8b7c6359ab02" -}}
+{{- $info := lstat $path -}}
+["plugins/{{ $name }}"]
+type = "file"
+{{- if and $info (eq $info.type "file") (eq (include $path | sha256sum) $sha) }}
+url = {{ urlJoin (dict "scheme" "file" "path" $path) | quote }}
+{{- else }}
+url = "https://github.com/fresh2dev/zellij-autolock/releases/download/0.3.0/zellij-autolock.wasm"
+{{- end }}
+checksum.sha256 = {{ $sha | quote }}

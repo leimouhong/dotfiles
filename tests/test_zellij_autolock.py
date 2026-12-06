@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = "zellij-autolock-0.3.0.wasm"
 WASM = b"\x00asm\x01\x00\x00\x00"
 DIGEST = hashlib.sha256(WASM).hexdigest()
-INSTALLERS = ("mac", "ubuntu", "zellij")
+INSTALLERS = ("ubuntu", "zellij")
 
 
 def function(source, name, subshell=False):
@@ -37,7 +37,7 @@ class AutolockTests(unittest.TestCase):
         self.home = self.root / "home"
         self.home.mkdir()
         self.checkout = self.root / "checkout"
-        for relative in ("mac/.zshrc", "mac/.zprofile", "ubuntu/.bashrc",
+        for relative in ("ubuntu/.bashrc",
                          "ubuntu/tom", "zellij/config.kdl"):
             target = self.checkout / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -104,7 +104,7 @@ install -m 0755 "$4" "$HOME/.local/bin/tom"
             body = None
         else:
             env["SCRIPT_DIR"] = str(self.checkout / mode)
-            name = "install_mac_configs" if mode == "mac" else "install_personal_environment"
+            name = "install_personal_environment"
             body = ("set -euo pipefail\n" + function(source, "prepare_zellij_autolock")
                     + function(source, name, subshell=True)
                     + "\ninstall_tom_autostart_switch() { :; }\n" + name + "\n")

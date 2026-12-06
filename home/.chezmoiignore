@@ -1,0 +1,18 @@
+{{ if ne .chezmoi.os "darwin" }}
+**
+{{ else }}
+{{/* An existing application config can contain credentials and project trust. */}}
+{{ if or (lstat (joinPath .chezmoi.homeDir ".codex/config.toml")) (ne (env "CODEX_HOME" | default (joinPath .chezmoi.homeDir ".codex")) (joinPath .chezmoi.homeDir ".codex")) }}
+.codex
+{{ end }}
+{{ if or (lstat (joinPath .chezmoi.homeDir ".claude/settings.json")) (ne (env "CLAUDE_CONFIG_DIR" | default (joinPath .chezmoi.homeDir ".claude")) (joinPath .chezmoi.homeDir ".claude")) }}
+.claude
+{{ end }}
+{{ if ne (env "XDG_CONFIG_HOME" | default (joinPath .chezmoi.homeDir ".config")) (joinPath .chezmoi.homeDir ".config") }}
+.config
+{{ end }}
+{{ if ne (env "ZDOTDIR" | default .chezmoi.homeDir) .chezmoi.homeDir }}
+.zprofile
+.zshrc
+{{ end }}
+{{ end }}

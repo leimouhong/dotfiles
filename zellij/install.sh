@@ -9,6 +9,13 @@ CONFIG_DIR="${DOTFILES_ZELLIJ_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/zell
 if [[ "$(uname -s)" == Linux && -z ${DOTFILES_ZELLIJ_CONFIG_DIR:-} ]]; then
   CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tom/zellij"
 fi
+# 預設 Mac 目標由 chezmoi 管理，獨立指定的目錄仍支援原有部署方式。
+if [[ $(uname -s) == Darwin && "$CONFIG_DIR" == "$HOME/.config/zellij" ]]; then
+  if [[ -f "$SCRIPT_DIR/../mac/Brewfile" ]]; then
+    exec bash "$SCRIPT_DIR/../mac/install.sh" --zellij-only
+  fi
+  exec bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/mac/install.sh) --zellij-only
+fi
 WORK_DIR=$(mktemp -d)
 CONFIG_STAGE=""
 PLUGIN_STAGE=""

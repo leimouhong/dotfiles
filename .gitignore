@@ -8,3 +8,26 @@ __MACOSX
 *_secret*
 *_token*
 __pycache__/
+
+# 公開的 chezmoi source 僅允許 AI 工具的初始偏好。
+home/*dot_codex/*
+!home/private_dot_codex/create_private_config.toml
+home/*dot_claude/*
+!home/private_dot_claude/create_private_settings.json
+**/*dot_ssh/
+**/*dot_gnupg/
+**/*dot_aws/
+**/*dot_kube/
+**/*dot_keychain/
+**/Keychains/
+**/Tailscale/
+**/tailscaled.state*
+**/*auth.json*
+**/*credentials.json*
+**/chezmoi.toml
+**/dotfiles/hosts/
+**/dotfiles/roles/
+*.pem
+*.p12
+*.keychain-db
+*.backup.*

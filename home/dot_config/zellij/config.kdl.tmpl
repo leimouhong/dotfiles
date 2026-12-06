@@ -1,0 +1,3 @@
+{{- $path := joinPath .chezmoi.homeDir ".config/zellij/plugins/zellij-autolock-0.3.0.wasm" -}}
+{{- $uri := urlJoin (dict "scheme" "file" "path" $path) | trimPrefix "file://" | printf "file:%s" -}}
+{{ include (joinPath .chezmoi.workingTree "zellij/config.kdl") | replace "file:~/.config/zellij/plugins/zellij-autolock-0.3.0.wasm" $uri -}}
