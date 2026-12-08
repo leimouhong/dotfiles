@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import pty
 import shutil
 import subprocess
 import sys
@@ -119,6 +120,63 @@ class ChezmoiTests(unittest.TestCase):
         self.assertTrue((self.home / PLUGIN).is_file())
         self.assertFalse((self.home / ".zshrc").exists())
         self.assertFalse((self.home / ".config/git/config").exists())
+
+    @ON_MAC
+    def test_full_install_tailscale_choices(self):
+        self.installer()
+        installer = self.repo / "mac/install.sh"
+        source = installer.read_text()
+        # Redirect the system app lookup before exercising either client.
+        self.assertEqual(source.count("app=/Applications/Tailscale.app"), 1)
+        installer.write_text(source.replace("app=/Applications/Tailscale.app",
+                                            'app="$HOME/system-apps/Tailscale.app"'))
+        (self.home / ".nvm").mkdir()
+        (self.home / ".nvm/nvm.sh").write_text("nvm() { return 0; }\n")
+        tools = self.home / ".local/bin"
+        tools.mkdir(parents=True, exist_ok=True)
+        app = self.home / "Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        log = self.home / "client.log"
+        stubs = {
+            "brew": """case "$1" in
+  bundle|list|services) exit 0 ;;
+  --prefix) echo "$HOME/.local" ;;
+  *) exit 90 ;;
+esac""",
+            "sudo": 'export TEST_SUDO=1; exec "$@"',
+            "open": 'test "$2" = "$HOME/Applications/Tailscale.app"',
+            "tailscale": 'test "$TEST_SUDO" = 1 && echo "formula $*" >> "$HOME/client.log"',
+        }
+        for name in ("npm", "uv", "pynvim-python"):
+            stubs[name] = "exit 0"
+        for name, body in stubs.items():
+            (tools / name).write_text("#!/bin/sh\n" + body + "\n")
+            (tools / name).chmod(0o755)
+
+        select = "set --exit-node=100.78.131.72 --exit-node-allow-lan-access=true"
+        cases = [
+            ("formula", ["--tailscale"], "y\n", ["formula up", f"formula {select}"]),
+            ("app", [], "\n", []),
+            ("app", [], None, []),
+            ("app", ["--tailscale"], None, ["app up"]),
+            ("app", [], "y\n\n", ["app up"]),
+            ("app", [], "y\ny\n", ["app up", f"app {select}"]),
+        ]
+        for client, flags, answers, expected in cases:
+            with self.subTest(client=client, flags=flags, answers=answers):
+                if client == "app":
+                    app.parent.mkdir(parents=True, exist_ok=True)
+                    app.write_text('#!/bin/sh\ntest "$TAILSCALE_BE_CLI" = 1 && echo "app $*" >> "$HOME/client.log"\n')
+                    app.chmod(0o755)
+                log.write_text("")
+                master, slave = pty.openpty()
+                with os.fdopen(master, "wb", buffering=0) as keyboard, os.fdopen(slave, "rb") as tty:
+                    if answers is not None:
+                        keyboard.write(answers.encode())
+                    proc = subprocess.run(["/bin/bash", str(installer), *flags], env=self.env,
+                                          stdin=tty if answers is not None else subprocess.DEVNULL,
+                                          capture_output=True, text=True, timeout=45)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertEqual(log.read_text().splitlines(), expected)
 
     @ON_MAC
     def test_defaults_only_changes_selected_keys_and_restores_absence(self):

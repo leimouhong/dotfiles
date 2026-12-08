@@ -37,7 +37,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubu
 
 ## Mac 配置與更新
 
-新 Mac 執行上方的一鍵指令。安裝器會準備 Homebrew、chezmoi、Brewfile 軟件、nvm、uv Python 3.12 和 Neovim providers。已有的 Python 選擇及 Tailscale 連線沿用本機設定。需要連線時可在完整安裝指令後加上 `--tailscale`。Codex 及 Claude Code 在每台 Mac 各自登入。
+新 Mac 執行上方的一鍵指令。安裝器會準備 Homebrew、chezmoi、Brewfile 軟件、nvm、uv Python 3.12 和 Neovim providers，並沿用已有的 Python 選擇。完整安裝最後可選擇是否啟用 Tailscale。Codex 及 Claude Code 在每台 Mac 各自登入。
 
 | 配置 | 共用內容 | 每台 Mac 自行保存 |
 | --- | --- | --- |
@@ -115,6 +115,8 @@ sudo systemctl enable --now rustdesk.service   # 啟動並恢復開機自啟
 背景服務不代表所有桌面都能無人值守連線；Wayland 可能需要本機授權，遠端登入畫面的限制見[官方說明](https://rustdesk.com/docs/en/client/linux/#login-screen)。
 
 ## Tailscale
+
+Mac 完整安裝會詢問是否啟用 Tailscale，按 Enter 略過。啟用後會再詢問是否使用 Hetzner（`100.78.131.72`）作為出口節點。輸入 `y` 會同時允許存取本地 LAN，按 Enter 則保留目前的出口及 LAN 設定。`bash mac/install.sh --tailscale` 跳過第一問。非互動執行時，只有明確加上 `--tailscale` 才會啟用連線，並沿用目前出口。
 
 Ubuntu 安裝最後會詢問是否啟用 Tailscale，預設否；略過或非互動執行都保留現有設定。選擇啟用後，兩種模式都會啟動背景服務、設定開機自啟，並檢查服務狀態。
 

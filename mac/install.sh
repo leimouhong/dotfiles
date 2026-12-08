@@ -5,8 +5,16 @@ usage() {
   cat <<'HELP'
 bash mac/install.sh [--config-only | --preview | --zellij-only] [--defaults] [--tailscale]
 預設安裝 Brewfile、開發工具及個人配置。--config-only 跳過軟件安裝。
---preview 只預覽配置。--defaults 套用 Finder／Dock 偏好。--tailscale 啟用連線。
+--preview 只預覽配置。--defaults 套用 Finder／Dock 偏好。
+完整安裝最後會詢問是否啟用 Tailscale。--tailscale 跳過這一問，直接啟用連線。
+連線後可選用 Hetzner 出口節點並允許存取本地 LAN。按 Enter 保留目前出口設定。
 HELP
+}
+
+confirm() {
+  local answer
+  [[ -t 0 ]] || return 1
+  read -r -p "$1 [y/N] " answer && [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]
 }
 
 mode=full
@@ -187,15 +195,20 @@ if [[ -s "$stage/status" ]]; then
   fi
 fi
 if [[ $defaults == yes ]]; then bash "$script_dir/defaults.sh" --apply; fi
-if [[ $network == yes ]]; then
+if [[ $mode == full ]] && { [[ $network == yes ]] || confirm '是否安裝並啟用 Tailscale？'; }; then
   app=/Applications/Tailscale.app
   if [[ ! -d $app && -d "$HOME/Applications/Tailscale.app" ]]; then app="$HOME/Applications/Tailscale.app"; fi
   if [[ ! -d $app ]] && brew list --formula tailscale >/dev/null 2>&1; then
     sudo "$(command -v brew)" services start tailscale
-    sudo "$(brew --prefix tailscale)/bin/tailscale" up
+    client=(sudo "$(brew --prefix tailscale)/bin/tailscale")
   else
     [[ -d $app ]] || brew install --cask --appdir=/Applications tailscale-app
     open -a "$app"
-    TAILSCALE_BE_CLI=1 "$app/Contents/MacOS/Tailscale" up
+    client=(env TAILSCALE_BE_CLI=1 "$app/Contents/MacOS/Tailscale")
+  fi
+  "${client[@]}" up
+  if confirm '是否使用 Hetzner（100.78.131.72）作為出口節點並允許存取本地 LAN？N 保留目前設定。'; then
+    "${client[@]}" set --exit-node=100.78.131.72 --exit-node-allow-lan-access=true
+    echo '已選用 Hetzner，並允許存取本地 LAN。'
   fi
 fi
