@@ -1,12 +1,47 @@
 {{ if ne .chezmoi.os "darwin" }}
 **
 {{ else }}
-{{/* An existing application config can contain credentials and project trust. */}}
+# 使用目標路徑。認證、主機設定、歷史和備份留在各自的裝置。
+.ssh
+.gnupg
+.aws
+.kube
+.netrc
+.npmrc
+.env
+.env.*
+.gitconfig
+.git-credentials
+.gitignore_global
+.bash_history
+.zsh_history
+.qoder
+.gemini
+.antigravity
+.agents
+.claude.json
+.local/state
+.config/chezmoi
+.config/gh/hosts.yml
+.config/dotfiles/hosts
+.config/dotfiles/roles
+Library/Keychains
+**/tailscaled.state*
+**/.DS_Store
+**/*.backup.*
+
+# 新帳戶只建立指定的初始偏好，已存在的設定可能混有憑證及信任清單。
 {{ if or (lstat (joinPath .chezmoi.homeDir ".codex/config.toml")) (ne (env "CODEX_HOME" | default (joinPath .chezmoi.homeDir ".codex")) (joinPath .chezmoi.homeDir ".codex")) }}
 .codex
+{{ else }}
+.codex/*
+!.codex/config.toml
 {{ end }}
 {{ if or (lstat (joinPath .chezmoi.homeDir ".claude/settings.json")) (ne (env "CLAUDE_CONFIG_DIR" | default (joinPath .chezmoi.homeDir ".claude")) (joinPath .chezmoi.homeDir ".claude")) }}
 .claude
+{{ else }}
+.claude/*
+!.claude/settings.json
 {{ end }}
 {{ if ne (env "XDG_CONFIG_HOME" | default (joinPath .chezmoi.homeDir ".config")) (joinPath .chezmoi.homeDir ".config") }}
 .config

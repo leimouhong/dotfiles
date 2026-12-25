@@ -1,8 +1,7 @@
-tt.*
-.tests
-doc/tags
-debug
-.repro
-foo.*
+# LazyVim 本機測試和重現問題用的暫存資料
+/.tests/
+/.repro/
+/debug/
+/data/
+/doc/tags
 *.log
-data

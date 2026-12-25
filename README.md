@@ -34,6 +34,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubu
 
 Ubuntu 選單會隨終端寬度調整。要用純文字顯示，可執行 `NO_COLOR=1 bash ubuntu/install.sh`。
 
+`--computer` 和 `--robot` 執行 APT 時，遇到套件鎖佔用會每 5 秒重試，單次操作最多等待 300 秒。逾時請待其他更新完成後重跑，不要刪除鎖檔。其他錯誤會直接回報。`--user` 不執行 APT。
+
 | Ubuntu 完整安裝內容 | 電腦 | 機器人 |
 | --- | --- | --- |
 | tom、ble.sh、fzf、eza、zoxide、Zellij、LazyVim | ✓ | ✓ |
@@ -54,7 +56,7 @@ Ubuntu 選單會隨終端寬度調整。要用純文字顯示，可執行 `NO_CO
 | --- | --- | --- |
 | Zsh、Starship、Ghostty | Shell、提示符、字體及快捷鍵 | 主機與角色的 Zsh 補充檔 |
 | Zellij、Neovim | 快捷鍵、autolock、LazyVim 插件與補全，首次安裝的版本鎖 | 工作階段、快取、後續插件鎖定及其他自訂 Lua 檔 |
-| Git | delta 顯示偏好及 Claude 本機設定檔的忽略規則 | 自訂忽略規則、`~/.gitconfig` 的身分、簽署與憑證設定 |
+| Git | delta 顯示偏好、macOS 和編輯器暫存檔、AI 工具的本機資料忽略規則 | 自訂忽略規則、`~/.gitconfig` 的身分、簽署與憑證設定 |
 | Codex、Claude Code | 首次建立 Codex 主題及 Claude 回覆偏好 | 已有設定、插件快捷鍵、權限、專案信任、登入與歷史 |
 
 `.chezmoiroot` 指向 `home/`。從 checkout 安裝會沿用這份 checkout；下載入口在新機 clone 到 `~/.local/share/chezmoi`，之後只快轉乾淨的 `main`。以下指令在 checkout 根目錄執行：
@@ -66,6 +68,10 @@ chezmoi diff --include=files      # 檢查實際內容差異
 bash mac/install.sh --config-only # 驗證、備份、套用配置
 chezmoi verify --include=files    # 離開碼 0 表示檔案一致
 ```
+
+**Git 忽略規則**　每台 Mac 首次更新用上面的 `--config-only`。若 `~/.gitconfig` 指向只含 `.DS_Store` 的 `~/.gitignore_global`，安裝器會備份後切換到 `~/.config/git/ignore`，驗證生效後才移除舊檔。其他自訂來源留在原處。之後用 `chezmoi diff` 和 `chezmoi apply` 即可補齊規則。
+
+全域規則保留現有註解和自訂內容，排除 Codex、Claude Code、Qoder 和 Antigravity CLI（`agy`）的本機資料。專案的 `AGENTS.md`、`GEMINI.md`、`.agents/skills/` 和 `.agents/rules/` 仍可提交。忽略規則不會取消已追蹤的檔案。
 
 遇到已存在且內容不同的檔案，首次接管會逐項詢問；非互動模式遇到現存檔案的差異就先停止。可用 `chezmoi merge ~/.zshrc` 合併本機和來源內容，再預覽。安裝器遇到符號連結會列出路徑供核對。自訂 `XDG_CONFIG_HOME`、`ZDOTDIR`、`CODEX_HOME` 或 `CLAUDE_CONFIG_DIR` 時，先用 `chezmoi managed` 檢視適用目標。自訂 Zellij 目錄可繼續使用獨立入口。
 
@@ -174,11 +180,13 @@ sudo tailscale set --exit-node=hetzner --exit-node-allow-lan-access=true
 ## 清理備份
 
 ```bash
-bash scripts/clean-backups.sh --user --dry-run  # 預覽目前帳戶的備份
-bash scripts/clean-backups.sh --user            # 清理目前帳戶的備份
+bash scripts/clean-backups.sh --all --dry-run   # 完整預覽，不刪除
+bash scripts/clean-backups.sh --all             # 清理全部可辨識的安裝備份
+bash scripts/clean-backups.sh --all --user      # 只清理目前帳戶，免 sudo
+bash scripts/clean-backups.sh --chezmoi         # 只清理配置套用備份，包含 Git 遷移
 ```
 
-省略 `--user` 會一併檢查共用的 keyd 和 tinyproxy 備份。Mac 的 chezmoi 套用備份與系統偏好還原檔由各帳戶在 `~/.local/state/dotfiles-backups/` 自行管理。
+各模式都可加 `--dry-run`。預設清理一般設定備份，`--all` 另包含 chezmoi、macOS 偏好和舊主機名還原資料。完整清理會失去這些還原點。加上 `--user` 可略過共用的 keyd 和 tinyproxy。清理器保留現用設定、無法辨識的目錄和標記為進行中的備份。
 
 ## 安裝流程檢查
 

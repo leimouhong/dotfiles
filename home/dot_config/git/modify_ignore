@@ -1,8 +1,27 @@
 {{- /* chezmoi:modify-template */ -}}
-{{- $rule := "**/.claude/settings.local.json" -}}
+{{- /* 只補缺少的規則，保留原有註解、順序及本機工具寫入的內容。 */ -}}
 {{- $current := .chezmoi.stdin -}}
-{{- $current -}}
-{{- if not (has $rule (splitList "\n" $current)) -}}
-  {{- if and $current (not (hasSuffix "\n" $current)) }}{{ "\n" }}{{ end -}}
-  {{- $rule }}{{ "\n" -}}
+{{- $rules := splitList "\n" (replace "\r\n" "\n" $current) -}}
+{{- $groups := list
+      (list "# macOS" ".DS_Store" "._*" "__MACOSX/" ".AppleDouble/")
+      (list "# Vim / Emacs" "*.swp" "*.swo" "*~")
+      (list "# Local AI settings" "AGENTS.local.md" "**/.qoder/.auth" "**/.codex/auth.json"
+        "**/.codex/history.jsonl" "**/.codex/sessions/" "**/.claude/.credentials.json"
+        "**/.claude/settings.local.json" "**/.claude/worktrees/")
+      (list "# Antigravity CLI / Gemini" "**/.gemini/antigravity-cli/" "**/.gemini/antigravity/"
+        "**/.gemini/oauth_creds.json" "**/.gemini/google_accounts.json" "**/.gemini/.env") -}}
+{{- range $group := $groups -}}
+  {{- $missing := list -}}
+  {{- range $rule := rest $group -}}
+    {{- if not (has $rule $rules) }}{{ $missing = append $missing $rule }}{{ end -}}
+  {{- end -}}
+  {{- if $missing -}}
+    {{- if and $current (not (hasSuffix "\n" $current)) }}{{ $current = printf "%s\n" $current }}{{ end -}}
+    {{- if not (has (first $group) $rules) -}}
+      {{- if $current }}{{ $current = printf "%s\n" $current }}{{ end -}}
+      {{- $current = printf "%s%s\n" $current (first $group) -}}
+    {{- end -}}
+    {{- $current = printf "%s%s\n" $current (join "\n" $missing) -}}
+  {{- end -}}
 {{- end -}}
+{{- $current -}}

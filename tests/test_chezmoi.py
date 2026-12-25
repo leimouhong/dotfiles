@@ -64,6 +64,30 @@ class ChezmoiTests(unittest.TestCase):
             self.assertEqual(self.cmd("chezmoi", "--override-data", data, "managed"), "")
         self.assertFalse((self.home / ".zshrc").exists())
 
+    def test_repository_ignore_protects_local_files_without_global_rules(self):
+        shutil.copy2(ROOT / ".gitignore", self.repo / ".gitignore")
+        self.cmd("git", "init", "-q")
+        private = [
+            ".env", ".env.local", ".ssh/id_ed25519", ".codex/auth.json", "AGENTS.local.md",
+            "home/private_dot_claude/settings.json", "home/private_dot_codex/sessions/run.jsonl",
+            "home/private_dot_gemini/antigravity-cli/settings.json", "home/dot_antigravity/extensions/x",
+            ".gemini/antigravity-cli/settings.json", "nested/.gemini/google_accounts.json",
+            "home/private_dot_ssh/config", "home/dot_config/dotfiles/hosts/pro.zsh",
+            "home/private_dot_env", "home/dot_env.local", "home/dot_config/gh/private_hosts.yml",
+            "home/private_dot_config/dotfiles/private_hosts/work.zsh",
+            "home/dot_gitconfig", "dotfiles-backups/apply-example/files/.gitconfig",
+            "home/private_dot_zsh_history", "tailscaled.state", "test.keychain-db",
+        ]
+        public = [
+            ".env.example", "AGENTS.md", "GEMINI.md", ".agents/skills/example/SKILL.md",
+            "home/private_dot_codex/create_private_config.toml",
+            "home/private_dot_claude/create_private_settings.json",
+            "home/.chezmoi.toml.tmpl", "home/dot_config/git/modify_ignore",
+            "tests/test_ubuntu_user.py", "ubuntu/nvim/config/lazy-lock.json",
+        ]
+        ignored = self.cmd("git", "check-ignore", "--no-index", *private, *public).splitlines()
+        self.assertEqual(ignored, private)
+
     @ON_MAC
     def test_fresh_install_repeat_and_device_templates(self):
         self.installer("--preview")
@@ -95,10 +119,88 @@ class ChezmoiTests(unittest.TestCase):
         self.assertEqual(ignore.read_text(), "*.local.md")
         # Accept the first takeover of this existing fixture without a TTY.
         self.cmd("chezmoi", "apply", "--force", str(ignore))
-        self.assertEqual(ignore.read_text(), "*.local.md\n**/.claude/settings.local.json\n")
+        self.assertTrue(ignore.read_text().startswith("*.local.md\n"))
+        for rule in (".DS_Store", "._*", "*.swp", "**/.claude/settings.local.json", "AGENTS.local.md"):
+            self.assertEqual(ignore.read_text().splitlines().count(rule), 1)
         with ignore.open("a") as output:
             output.write("notes.tmp\n")
         self.assertEqual(self.cmd("chezmoi", "diff", str(ignore)), "")
+
+    @ON_MAC
+    def test_private_targets_never_deployed(self):
+        private = {
+            "private_dot_ssh/private_key": ".ssh/key",
+            "private_dot_codex/auth.json": ".codex/auth.json",
+            "private_dot_codex/sessions/chat.jsonl": ".codex/sessions/chat.jsonl",
+            "private_dot_claude/settings.local.json": ".claude/settings.local.json",
+            "private_dot_gemini/antigravity-cli/settings.json": ".gemini/antigravity-cli/settings.json",
+            "dot_antigravity/settings.json": ".antigravity/settings.json",
+            "dot_config/dotfiles/hosts/work.zsh": ".config/dotfiles/hosts/work.zsh",
+            "dot_config/dotfiles/roles/laptop.zsh": ".config/dotfiles/roles/laptop.zsh",
+            "dot_gitconfig": ".gitconfig",
+            "dot_zsh_history": ".zsh_history",
+            "private_dot_env": ".env",
+        }
+        for name in private:
+            source = self.repo / "home" / name
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("fixture")
+        self.installer()
+        self.assertTrue((self.home / ".codex/config.toml").is_file())
+        self.assertTrue((self.home / ".claude/settings.json").is_file())
+        for target in private.values():
+            self.assertFalse((self.home / target).exists(), target)
+
+    @ON_MAC
+    def test_git_ignore_switch_checks_rules_before_removing_legacy_file(self):
+        legacy = self.home / ".gitignore_global"
+        legacy.write_text(".DS_Store\n")
+        config = self.home / ".gitconfig"
+        self.cmd("git", "config", "--global", "user.name", "Fixture")
+        self.cmd("git", "config", "--global", "core.excludesFile", str(legacy))
+        before = config.read_bytes()
+        self.assertIn(".gitignore_global", self.installer("--preview"))
+        self.assertEqual(config.read_bytes(), before)
+        self.assertTrue(legacy.exists())
+        self.installer()
+        self.assertFalse(legacy.exists())
+        self.assertNotIn("excludesfile", config.read_text().lower())
+        self.assertEqual(self.cmd("git", "config", "--global", "user.name").strip(), "Fixture")
+        self.cmd("git", "init", "-q")
+        for name in (".DS_Store", "sub/.claude/settings.local.json", "sub/.gemini/antigravity-cli/settings.json",
+                     ".gemini/antigravity/html_artifacts/report.html", ".gemini/oauth_creds.json"):
+            self.cmd("git", "check-ignore", "-q", "--no-index", name)
+        for name in ("AGENTS.md", "GEMINI.md", ".agents/skills/demo/SKILL.md", ".agents/rules/team.md"):
+            self.cmd("git", "check-ignore", "-q", "--no-index", name, ok=False)
+        self.installer()
+        state = self.home / ".local/state/dotfiles-backups"
+        self.assertEqual(len(list(state.glob("apply-*"))), 1)
+        self.assertEqual(next(state.glob("apply-*/files/.gitconfig")).read_bytes(), before)
+        self.assertEqual(next(state.glob("apply-*/files/.gitignore_global")).read_text(), ".DS_Store\n")
+
+    @ON_MAC
+    def test_git_ignore_keeps_custom_rules_links_and_negations(self):
+        self.installer()
+        legacy = self.home / ".gitignore_global"
+        config = self.home / ".gitconfig"
+        self.cmd("git", "config", "--file", str(config), "core.excludesFile", str(legacy))
+        before = config.read_bytes()
+        legacy.write_text(".DS_Store\nprivate.txt\n")
+        self.assertIn("保留自訂", self.installer())
+        self.assertEqual(legacy.read_text(), ".DS_Store\nprivate.txt\n")
+        legacy.unlink()
+        other = self.tmp / "other-ignore"
+        other.write_text(".DS_Store\n")
+        legacy.symlink_to(other)
+        self.assertIn("保留自訂", self.installer())
+        self.assertTrue(legacy.is_symlink())
+        legacy.unlink()
+        legacy.write_text(".DS_Store\n")
+        with (self.home / ".config/git/ignore").open("a") as f:
+            f.write("!.DS_Store\n")
+        self.assertIn("保留原有", self.installer())
+        self.assertTrue(legacy.exists())
+        self.assertEqual(config.read_bytes(), before)
 
     @ON_MAC
     def test_existing_private_configuration_and_conflict(self):

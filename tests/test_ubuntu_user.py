@@ -180,10 +180,12 @@ chmod +x "$HOME/.local/bin/$name"''')
         self.assertIn("\033[1;36m", render(COLUMNS="80"))
         compact = render(COLUMNS="38", NO_COLOR="1")
         self.assertNotIn("\033[", compact)
+        self.assertIn("1) 電腦      需 sudo", compact)
+        self.assertIn("2) 機器人    需 sudo", compact)
         self.assertIn("3) 新帳戶    免 sudo", compact)
         rows = [line for line in self.install("--help").stdout.splitlines() if ") " in line and "--" in line]
         self.assertEqual(len(rows), 3)
-        for columns in (("--", "--", "--"), ("系統", "系統", "僅個人"), ("需要", "需要", "免")):
+        for columns in (("--", "--", "--"), ("系統", "系統", "僅個人"), ("需 sudo", "需 sudo", "免 sudo")):
             widths = [sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1
                           for ch in line[:line.index(column)]) for line, column in zip(rows, columns)]
             self.assertEqual(len(set(widths)), 1, widths)
@@ -257,7 +259,89 @@ chmod +x "$HOME/.local/bin/$name"''')
         for flag in ("--computer", "--robot"):
             self.assertIn("只選擇一種", self.install("--user", flag, ok=False).stderr)
             self.install(flag, ok=False)
-        self.assertEqual(self.log.read_text().count("sudo apt update -qq"), 2)
+        self.assertEqual(self.log.read_text().count("sudo env LC_ALL=C apt-get -o DPkg::Lock::Timeout=0 update -qq"), 2)
+
+    def test_cleanup_all_preview_and_scope(self):
+        state = self.account / ".local/state/dotfiles-backups"
+        def fixture(name, contents="test"):
+            path = state / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(contents)
+            return path
+
+        new = fixture("apply-20261225-010203-AbCd12/.dotfiles-apply")
+        old = fixture("apply-20261224-010203-AbCd12/files/.config/git/ignore")
+        defaults = fixture("defaults-AbCd12", "com.apple.dock\tautohide\t0\n")
+        host = fixture("hostname-20261207-211908-abcde123/names.json")
+        fixture("hostname-20261207-211908-abcde123/.zshrc")
+        shell = self.account / ".bashrc.backup.20261225_010203.AbCd12"
+        shell.touch()
+        keep = [fixture("apply-manual/files/.zshrc"), fixture("defaults-Manual", "unrelated"),
+                fixture("apply-20261226-010203-AbCd12/.pending"),
+                fixture("apply-20261226-010203-AbCd12/new-files.txt"),
+                fixture("apply-20261227-010203-AbCd12/unrelated")]
+        link = state / "apply-20261228-010203-AbCd12"
+        link.symlink_to(keep[0].parents[1], target_is_directory=True)
+        command = ["bash", str(ROOT / "scripts/clean-backups.sh")]
+        def clean(*args):
+            return subprocess.run(command + list(args), env=self.env, capture_output=True,
+                                  text=True, check=True, timeout=10).stdout
+
+        self.assertIn("共找到 5 個", clean("--all", "--user", "--dry-run"))
+        self.assertTrue(all(p.exists() for p in (new, old, defaults, host, shell)))
+        self.assertIn("已刪除 2 個", clean("--chezmoi"))
+        self.assertFalse(new.exists() or old.exists())
+        self.assertTrue(all(p.exists() for p in (defaults, host, shell)))
+        self.assertIn("已刪除 3 個", clean("--all", "--user"))
+        self.assertFalse(any(p.exists() for p in (defaults, host, shell)))
+        self.assertIn("沒有找到", clean("--user", "--all"))
+        self.assertTrue(all(p.exists() for p in keep))
+        self.assertTrue(link.is_symlink())
+        self.assertFalse(self.log.exists())
+
+    def run_apt(self, error, *args, failures=1, status=100):
+        self.log.write_text("")
+        self.stub("sudo", 'exec "$@"')
+        self.stub("sleep", '[[ "$1" == 5 ]]')
+        self.stub("apt-get", r'''
+[[ "$LC_ALL" == C && "$1" == -o && "$2" == DPkg::Lock::Timeout=0 ]]
+if (( $(grep -c '^apt-get ' "$LOG") <= FAILURES )); then
+    echo "$ERROR" >&2
+    exit "$STATUS"
+fi
+echo "APT success"''')
+        env = dict(self.env, ERROR=error, STATUS=str(status), FAILURES=str(failures), WORK_DIR=str(self.root))
+        return subprocess.run(["bash", "-c", 'source "$1"; shift; apt_get "$@"', "bash",
+                               str(self.script), *args], env=env, capture_output=True, text=True, timeout=15)
+
+    def test_apt_waits_for_each_busy_lock_then_continues(self):
+        for path in ("lib/apt/lists/lock", "lib/dpkg/lock-frontend", "lib/dpkg/lock", "cache/apt/archives/lock"):
+            args = ("update", "-qq") if "lists" in path else ("install", "-y", "/tmp/local file.deb")
+            error = f"E: Could not get lock /var/{path}. It is held by process 2807 (packagekitd)"
+            result = self.run_apt(error, *args, failures=4)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("2807 (packagekitd)", result.stdout)
+            self.assertIn("15 / 300", result.stdout)
+            self.assertIn("APT success", result.stdout)
+            self.assertIn("解除鎖定", result.stdout)
+            self.assertEqual(self.log.read_text().count("sleep 5\n"), 4)
+            self.assertEqual(result.stderr, "")
+
+    def test_apt_timeout_and_unrelated_errors(self):
+        lock = "E: Could not get lock /var/lib/apt/lists/lock - open (11: Resource temporarily unavailable)"
+        result = self.run_apt(lock, "update", failures=99)
+        self.assertEqual(result.returncode, 100)
+        self.assertIn("300 秒", result.stderr)
+        self.assertIn(lock, result.stderr)
+        self.assertEqual(self.log.read_text().count("sleep 5\n"), 60)
+        for status, error in [(100, "E: Failed to fetch URL"),
+                              (100, "E: Could not open lock file /var/lib/dpkg/lock (13: Permission denied)"),
+                              (100, "E: Could not get lock /var/lib/dpkg/lock - open (13: Permission denied)"),
+                              (1, lock)]:
+            result = self.run_apt(error, "install", "-y", "git", status=status)
+            self.assertEqual(result.returncode, status)
+            self.assertIn(error, result.stderr)
+            self.assertNotIn("sleep ", self.log.read_text())
 
 
 if __name__ == "__main__":

@@ -168,9 +168,25 @@ fi
 if [[ $mode != zellij-only ]]; then
   for name in .zprofile .zshrc; do chezmoi cat "$HOME/$name" | zsh -n; done
 fi
+
+# 只處理已知的舊版設定。私人規則、其他來源和符號連結留給使用者核對。
+switch_ignore=no
+legacy="$HOME/.gitignore_global"
+gitconfig="$HOME/.gitconfig"
+if [[ $mode != zellij-only ]] && excludes=$(git config --global --includes --path --get-all core.excludesFile 2>/dev/null); then
+  if [[ $excludes == "$legacy" && -z ${GIT_CONFIG_GLOBAL+x} &&
+        -f $gitconfig && ! -L $gitconfig && -f $legacy && ! -L $legacy &&
+        $(git config --file "$gitconfig" --path --get-all core.excludesFile) == "$legacy" &&
+        $(cat "$legacy") == .DS_Store ]]; then
+    switch_ignore=yes
+    echo '  [Git]   將備份並改用 ~/.config/git/ignore，驗證後移除只含 .DS_Store 的 ~/.gitignore_global。'
+  elif [[ $excludes != "$HOME/.config/git/ignore" ]]; then
+    echo '  [提示]  保留自訂 core.excludesFile，請核對 Git 實際使用的忽略規則。'
+  fi
+fi
 if [[ $mode == preview ]]; then exit 0; fi
 
-if [[ -s "$stage/status" ]]; then
+if [[ -s "$stage/status" || $switch_ignore == yes ]]; then
   if [[ ! -t 0 ]]; then
     while IFS= read -r line; do
       name=${line:3}
@@ -183,7 +199,12 @@ if [[ -s "$stage/status" ]]; then
   state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-backups"
   (umask 077; mkdir -p "$state")
   backup=$(mktemp -d "$state/apply-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+  touch "$backup/.pending"
   echo "套用前備份：$backup"
+  if [[ $switch_ignore == yes ]]; then
+    mkdir -p "$backup/files"
+    cp -p "$gitconfig" "$legacy" "$backup/files/"
+  fi
   while IFS= read -r line; do
     name=${line:3}
     if [[ -f "$HOME/$name" ]]; then
@@ -205,6 +226,33 @@ if [[ -s "$stage/status" ]]; then
   else
     chezmoi --no-tty --error-on-conflict --less-interactive apply "${targets[@]}" </dev/null
   fi
+  if [[ $switch_ignore == yes ]]; then
+    # 在空倉庫驗證目的檔，避免專案自己的 .gitignore 掩蓋缺失或反向規則。
+    git init -q "$stage/git-check"
+    ignore="$HOME/.config/git/ignore"
+    if [[ -f $ignore && ! -L $ignore && ! -L $gitconfig && -f $legacy && ! -L $legacy &&
+          $(cat "$backup/files/.gitignore_global") == .DS_Store ]] &&
+       cmp -s "$legacy" "$backup/files/.gitignore_global" &&
+       cmp -s "$gitconfig" "$backup/files/.gitconfig" &&
+       git -C "$stage/git-check" -c core.excludesFile="$ignore" check-ignore -q --no-index .DS_Store &&
+       git -C "$stage/git-check" -c core.excludesFile="$ignore" check-ignore -q --no-index .claude/settings.local.json; then
+      git config --file "$gitconfig" --unset core.excludesFile
+      if git -C "$stage/git-check" check-ignore -q --no-index .DS_Store &&
+         git -C "$stage/git-check" check-ignore -q --no-index .claude/settings.local.json &&
+         [[ -f $legacy && ! -L $legacy ]] && cmp -s "$legacy" "$backup/files/.gitignore_global"; then
+        rm -- "$legacy"
+        echo '  [完成]  Git 已改用 ~/.config/git/ignore，已移除舊檔。'
+      else
+        git config --file "$gitconfig" core.excludesFile "$legacy"
+        echo '  [失敗]  Git 驗證失敗，已恢復原有忽略檔設定。' >&2
+        exit 1
+      fi
+    else
+      echo '  [注意]  Git 設定有變動或忽略規則未生效，保留原有 core.excludesFile。' >&2
+    fi
+  fi
+  # 只標記已完成套用的備份，清理時保留中斷或無法辨識的目錄。
+  mv "$backup/.pending" "$backup/.dotfiles-apply"
 fi
 if [[ $defaults == yes ]]; then bash "$script_dir/defaults.sh" --apply; fi
 if [[ $mode == full ]] && { [[ $network == yes ]] || confirm '是否安裝並啟用 Tailscale？'; }; then

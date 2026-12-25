@@ -32,12 +32,12 @@ show_profiles() {
   fi
   printf '\n  %sdotfiles / Ubuntu%s\n\n' "$cyan" "$reset"
   if [[ $cols =~ ^[1-9][0-9]*$ ]] && (( cols < 60 )); then
-    printf '  %s1)%s 電腦      %s需要 sudo%s\n' "$cyan" "$reset" "$yellow" "$reset"
-    printf '  %s2)%s 機器人    %s需要 sudo%s\n' "$cyan" "$reset" "$yellow" "$reset"
+    printf '  %s1)%s 電腦      %s需 sudo%s\n' "$cyan" "$reset" "$yellow" "$reset"
+    printf '  %s2)%s 機器人    %s需 sudo%s\n' "$cyan" "$reset" "$yellow" "$reset"
     printf '  %s3)%s 新帳戶    %s免 sudo%s\n' "$cyan" "$reset" "$green" "$reset"
   else
-    printf '  %s1)%s 電腦      --computer    系統 + 個人環境    %s需要 sudo%s\n' "$cyan" "$reset" "$yellow" "$reset"
-    printf '  %s2)%s 機器人    --robot       系統 + 個人環境    %s需要 sudo%s\n' "$cyan" "$reset" "$yellow" "$reset"
+    printf '  %s1)%s 電腦      --computer    系統 + 個人環境    %s需 sudo%s\n' "$cyan" "$reset" "$yellow" "$reset"
+    printf '  %s2)%s 機器人    --robot       系統 + 個人環境    %s需 sudo%s\n' "$cyan" "$reset" "$yellow" "$reset"
     printf '  %s3)%s 新帳戶    --user        僅個人環境         %s免 sudo%s\n' "$cyan" "$reset" "$green" "$reset"
   fi
   printf '\n'
@@ -103,6 +103,40 @@ clear_proxy_environment() {
   unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY
 }
 
+# lists、archives 與 dpkg 的鎖各自獨立。由 APT 實際取鎖，避免先查後跑的時間差。
+apt_get() {
+  local err="$WORK_DIR/apt.stderr" waited=0 result holder
+  local busy='^E: Could not get lock /var/(lib/apt/lists/lock|cache/apt/archives/lock|lib/dpkg/lock(-frontend)?)(\. It is held by process [0-9]+| - open \(11: Resource temporarily unavailable\))'
+  while :; do
+    # 關閉內層 dpkg 等待，讓每次操作只用一個等候上限，不中斷正在安裝的套件。
+    if sudo env LC_ALL=C apt-get -o DPkg::Lock::Timeout=0 "$@" 2>"$err"; then
+      cat "$err" >&2
+      if (( waited )); then message 完成 "APT 已解除鎖定，操作完成。"; fi
+      return 0
+    else
+      result=$?
+    fi
+    if (( result != 100 )) || ! grep -Eq "$busy" "$err"; then
+      cat "$err" >&2
+      return "$result"
+    fi
+    if (( waited >= 300 )); then
+      cat "$err" >&2
+      message 失敗 "APT 已等待 300 秒，請待其他套件操作完成後重試。" >&2
+      return "$result"
+    fi
+    if (( waited == 0 )); then
+      holder=$(sed -n 's/^E: Could not get lock .*held by process //p' "$err")
+      message 等待 "APT 正由其他程序使用${holder:+，PID $holder}。"
+    fi
+    if (( waited % 15 == 0 )); then
+      message 等待 "已等待 $waited / 300 秒，每 5 秒重試一次。"
+    fi
+    sleep 5 || return 1
+    waited=$((waited + 5))
+  done
+}
+
 install_base_packages() {
   local packages=(
     build-essential git curl wget vim nano htop btop net-tools openssh-server
@@ -112,7 +146,7 @@ install_base_packages() {
     packages+=(xclip wl-clipboard python3 python-is-python3 python3-venv python3-dev libopencv-dev)
   fi
   # 不移除或改版機器人現有的 Python、OpenCV、ROS 套件。
-  sudo apt install -y "${packages[@]}"
+  apt_get install -y "${packages[@]}"
 }
 
 install_rustdesk() (
@@ -140,7 +174,7 @@ install_rustdesk() (
       message 失敗 "RustDesk 下載套件無效或架構不符，未執行安裝。" >&2
       return 1
     fi
-    sudo apt install -y "$stage/rustdesk.deb"
+    apt_get install -y "$stage/rustdesk.deb"
   else
     message 提示 "保留既有 RustDesk 版本及設定。"
   fi
@@ -433,7 +467,7 @@ install_fcitx5() (
   if [[ "$UBUNTU_CODENAME" == resolute ]]; then
     qt_frontends+=(fcitx5-frontend-qt6)
   fi
-  sudo apt install -y \
+  apt_get install -y \
     fcitx5 fcitx5-pinyin fcitx5-chinese-addons fcitx5-config-qt \
     fcitx5-frontend-gtk2 fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 \
     "${qt_frontends[@]}" im-config
@@ -521,9 +555,9 @@ install_desktop_tools() {
     sudo install -m 0644 "$WORK_DIR/microsoft.gpg" /usr/share/keyrings/packages.microsoft.gpg
     echo "deb [arch=$DPKG_ARCH signed-by=/usr/share/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main" \
       | sudo tee /etc/apt/sources.list.d/vscode.list >/dev/null
-    sudo apt update -qq
+    apt_get update -qq
   fi
-  sudo apt install -y code
+  apt_get install -y code
 
   message 桌面 "安裝 RustDesk 並啟用背景服務"
   install_rustdesk
@@ -571,18 +605,17 @@ install_desktop_tools() {
 install_ros() {
   if [[ "$UBUNTU_CODENAME" == jammy ]]; then
     message 系統 "安裝 ROS 2 Humble"
-    sudo apt install -y locales
+    apt_get install -y locales
     sudo locale-gen en_US en_US.UTF-8
     # 只產生 ROS 可用的 locale，保留 Ubuntu 原本的全域語系。
-    sudo add-apt-repository -y universe
     ROS_APT_SOURCE_VERSION=$(_latest_v ros-infrastructure/ros-apt-source)
     curl -fsSL --retry 3 -o "$WORK_DIR/ros2-apt-source.deb" \
       "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.${UBUNTU_CODENAME}_all.deb"
-    sudo dpkg -i "$WORK_DIR/ros2-apt-source.deb"
+    apt_get install -y "$WORK_DIR/ros2-apt-source.deb"
     unset ROS_APT_SOURCE_VERSION
-    sudo apt update -qq
-    sudo apt install -y systemd udev
-    sudo apt install -y \
+    apt_get update -qq
+    apt_get install -y systemd udev
+    apt_get install -y \
       ros-humble-desktop \
       ros-dev-tools \
       python3-argcomplete \
@@ -623,7 +656,7 @@ install_shared_tools() {
   message 系統 "安裝 eza"
   case "$UBUNTU_CODENAME" in
     noble|resolute)
-      sudo apt install -y eza
+      apt_get install -y eza
       ;;
     *)
       # Ubuntu 22.04 的 universe 沒有 eza。
@@ -633,8 +666,8 @@ install_shared_tools() {
         | sudo tee /etc/apt/keyrings/gierens.gpg >/dev/null
       echo "deb [signed-by=/etc/apt/keyrings/gierens.gpg] https://deb.gierens.de stable main" \
         | sudo tee /etc/apt/sources.list.d/gierens.list >/dev/null
-      sudo apt update -qq
-      sudo apt install -y eza
+      apt_get update -qq
+      apt_get install -y eza
       ;;
   esac
 
@@ -691,11 +724,12 @@ install_system() {
   esac
 
   message 系統 "更新套件"
-  sudo apt update -qq
+  apt_get update -qq
 
   message 系統 "安裝共用開發工具和相依套件"
-  sudo apt install -y software-properties-common
-  sudo add-apt-repository -y universe
+  apt_get install -y software-properties-common
+  sudo add-apt-repository --no-update -y universe
+  apt_get update -qq
   install_base_packages
   if ! command -v python3 >/dev/null 2>&1; then
     message 失敗 "本安裝器需要 Ubuntu 現有的 python3；機器人模式不自行更換系統 Python。" >&2
