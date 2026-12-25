@@ -188,12 +188,12 @@ chmod +x "$HOME/.local/bin/$name"''')
         self.assertIn("1) 電腦        需 sudo", compact)
         self.assertIn("2) 機器人      需 sudo", compact)
         self.assertIn("3) 新帳戶      免 sudo", compact)
-        self.assertIn("4) 檢查與補裝  檢查免 sudo", compact)
+        self.assertIn("4) 檢查補裝    免sudo", compact)
         rows = [line for line in self.install("--help").stdout.splitlines() if ") " in line and "--" in line]
         self.assertEqual(len(rows), 4)
         for columns in (("--computer", "--robot", "--user", "--check"),
-                        ("系統", "系統", "僅個人", "先檢查"),
-                        ("需 sudo", "需 sudo", "免 sudo", "檢查免 sudo")):
+                        ("系統", "系統", "僅個人", "工具、配置與服務"),
+                        ("需 sudo", "需 sudo", "免 sudo", "免sudo")):
             widths = [sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1
                           for ch in line[:line.index(column)]) for line, column in zip(rows, columns)]
             self.assertEqual(len(set(widths)), 1, widths)
@@ -214,7 +214,7 @@ chmod +x "$HOME/.local/bin/$name"''')
             with self.subTest(choice=choice):
                 result = self.download(choice + "\n")
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn("4) 檢查與補裝", result.stdout)
+                self.assertIn("4) 檢查補裝", result.stdout)
                 self.assertIn("目前帳戶 (--user)", result.stdout)
                 self.assertIn("未作任何變更", result.stdout)
                 self.assertEqual(result.stderr.count("[y/N]"), 1)

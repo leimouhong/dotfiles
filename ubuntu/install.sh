@@ -43,13 +43,13 @@ show_profiles() {
   profile_row "$compact" '1) 電腦        ' --computer '系統 + 個人環境  ' WARN '需 sudo'
   profile_row "$compact" '2) 機器人      ' --robot    '系統 + 個人環境  ' WARN '需 sudo'
   profile_row "$compact" '3) 新帳戶      ' --user     '僅個人環境       ' OK   '免 sudo'
-  profile_row "$compact" '4) 檢查與補裝  ' --check    '先檢查再確認     ' OK   '檢查免 sudo'
+  profile_row "$compact" '4) 檢查補裝    ' --check    '工具、配置與服務 ' OK   '免sudo'
   printf '\n'
 }
 
 profile_row() {
   highlight INFO "$2"
-  if [[ $1 == 0 ]]; then printf '%-13s%s' "$3" "$4"; fi
+  if [[ $1 == 0 ]]; then printf '%-13s%s  ' "$3" "$4"; fi
   highlight "$5" "$6"
   printf '\n'
 }
@@ -63,10 +63,11 @@ Ubuntu 22.04 / 24.04 / 26.04 LTS  -  amd64 / arm64
 電腦        安裝桌面工具及 RustDesk 背景服務，可選 Hetzner 出口節點。
 機器人      保留 ROS 和系統 Python。啟用 Tailscale 時會清除出口節點。
 新帳戶      沿用共用工具，不變更服務或網路設定。
-檢查與補裝  依 tom 記錄判斷設備，無記錄時只檢查目前帳戶。
+檢查補裝    依 tom 記錄判斷設備，無記錄時只檢查目前帳戶。
 
 不帶參數時可互動選擇，按 Enter 預設選電腦。
-檢查後輸入 y 才補裝。可在 --check 後加上設備或帳戶選項指定範圍。
+檢查後輸入 y 才補裝，補裝系統套件需 sudo。
+可在 --check 後加上設備或帳戶選項指定範圍。
 非互動執行需指定選項，略過 Tailscale，檢查時不補裝。
 完整安裝時若啟用 Tailscale，服務會隨開機啟動。
 EOF

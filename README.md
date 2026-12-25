@@ -1,8 +1,8 @@
 # dotfiles
 
-[檢查與補裝](#檢查與補裝) · [安裝](#安裝) · [Mac 更新](#mac-更新) · [Ubuntu 使用](#ubuntu-使用) · [Tailscale](#tailscale) · [清理備份](#清理備份)
+[檢查補裝](#檢查補裝) · [安裝](#安裝) · [Mac 更新](#mac-更新) · [Ubuntu 使用](#ubuntu-使用) · [Tailscale](#tailscale) · [清理備份](#清理備份)
 
-## 檢查與補裝
+## 檢查補裝
 
 已安裝的機器無需重裝。Ubuntu 可在[安裝選單](#安裝)輸入 **4** 或 `check`，也可用以下指令直接檢查。
 
@@ -39,7 +39,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubu
 | 1 電腦 `--computer` | 系統、桌面工具及個人環境 | 需 sudo |
 | 2 機器人 `--robot` | 共用工具及個人環境，保留原有 ROS、系統 Python 和硬體設定 | 需 sudo |
 | 3 新帳戶 `--user` | 只設定目前帳戶，沿用共用工具及網路設定 | 免 sudo |
-| 4 檢查與補裝 `--check` | 先列出缺漏，輸入 `y` 才補裝 | 檢查免 sudo，補裝系統套件需 sudo |
+| 4 檢查補裝 `--check` | 檢查工具、配置與服務 | 免sudo（補裝系統套件需 sudo） |
 
 **Ubuntu 新帳戶**　電腦已完成安裝時，登入新帳戶後直接執行。
 
