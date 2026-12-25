@@ -44,7 +44,7 @@ prepare_zellij_autolock() {
   version=$(zellij --version)
   if [[ ! "$version" =~ ^zellij[[:space:]]+([0-9]+)\.([0-9]+) ]] ||
      (( BASH_REMATCH[1] == 0 && BASH_REMATCH[2] < 45 )); then
-    message ERROR "autolock 0.3.0 requires Zellij >= 0.45. Upgrade Zellij first." >&2
+    message ERROR "autolock 0.3.0 需要 Zellij >= 0.45，請先更新 Zellij。" >&2
     return 1
   fi
 
@@ -70,7 +70,7 @@ prepare_zellij_autolock() {
       -o "$stage/$name"
   fi
   if ! autolock_valid "$stage/$name"; then
-    message ERROR "Invalid autolock file or SHA-256 mismatch. Existing files unchanged." >&2
+    message ERROR "autolock 檔案無效或 SHA-256 不符，保留現有檔案。" >&2
     return 1
   fi
 
@@ -113,7 +113,7 @@ _latest_v() {
   tag=$(curl -fsSL --retry 3 "https://api.github.com/repos/$1/releases/latest" \
     | sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p') || return 1
   if [[ ! "$tag" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
-    message ERROR "Could not read a valid Zellij release tag." >&2
+    message ERROR "無法取得有效的 Zellij 版本。" >&2
     return 1
   fi
   printf '%s\n' "$tag"
@@ -124,26 +124,26 @@ _latest_v() {
 ########################################
 install_zellij_macos() {
   if command -v brew >/dev/null 2>&1; then
-    message INFO "Installing Zellij with Homebrew"
+    message INFO "透過 Homebrew 安裝 Zellij"
     brew install zellij
     return
   fi
 
-  message INFO "Homebrew unavailable. Installing Zellij from GitHub."
+  message INFO "找不到 Homebrew，改從 GitHub 安裝 Zellij。"
   case "$(uname -m)" in
     arm64|aarch64) ZJ_ARCH="aarch64-apple-darwin" ;;
     x86_64)        ZJ_ARCH="x86_64-apple-darwin" ;;
-    *) message ERROR "Unsupported architecture ($(uname -m))."; exit 1 ;;
+    *) message ERROR "不支援 $(uname -m) 架構。"; exit 1 ;;
   esac
   install_zellij_release "$ZJ_ARCH"
 }
 
 install_zellij_linux() {
-  message INFO "Installing Zellij from GitHub"
+  message INFO "從 GitHub 安裝 Zellij"
   case "$(uname -m)" in
     x86_64)        ZJ_ARCH="x86_64-unknown-linux-musl" ;;
     aarch64|arm64) ZJ_ARCH="aarch64-unknown-linux-musl" ;;
-    *) message ERROR "Unsupported architecture ($(uname -m))."; exit 1 ;;
+    *) message ERROR "不支援 $(uname -m) 架構。"; exit 1 ;;
   esac
   install_zellij_release "$ZJ_ARCH"
 }
@@ -151,7 +151,7 @@ install_zellij_linux() {
 install_zellij_release() {
   local arch="$1" tag
   tag=$(_latest_v zellij-org/zellij)
-  message INFO "Downloading Zellij ${tag} (${arch})"
+  message INFO "下載 Zellij ${tag}（${arch}）"
   curl -fsSL --retry 3 -o "$WORK_DIR/zellij.tar.gz" \
     "https://github.com/zellij-org/zellij/releases/download/${tag}/zellij-${arch}.tar.gz"
   tar -xzf "$WORK_DIR/zellij.tar.gz" -C "$WORK_DIR" zellij
@@ -168,20 +168,20 @@ install_zellij_release() {
 }
 
 if command -v zellij >/dev/null 2>&1 && [[ "$ZELLIJ_REINSTALL" != "1" ]]; then
-  message INFO "Keeping the installed version ($(zellij --version))."
-  message INFO "To reinstall, run ZELLIJ_REINSTALL=1 $0"
+  message INFO "保留已安裝的版本（$(zellij --version)）。"
+  message INFO "如需重裝，執行 ZELLIJ_REINSTALL=1 $0"
 else
   case "$(uname -s)" in
     Darwin) install_zellij_macos ;;
     Linux)  install_zellij_linux ;;
-    *) message ERROR "Unsupported operating system ($(uname -s))."; exit 1 ;;
+    *) message ERROR "不支援此作業系統（$(uname -s)）。"; exit 1 ;;
   esac
 fi
 
 ########################################
 # 套用 zellij 設定
 ########################################
-message INFO "Applying Zellij configuration"
+message INFO "套用 Zellij 配置"
 prepare_zellij_autolock "$CONFIG_DIR" "$WORK_DIR"
 zellij --config "$WORK_DIR/config.kdl" setup --check
 mkdir -p "$CONFIG_DIR/plugins"
@@ -197,7 +197,7 @@ if ! cmp -s "$WORK_DIR/zellij-autolock-0.3.0.wasm" "$PLUGIN_FILE"; then
   PLUGIN_STAGE=""
 fi
 if cmp -s "$WORK_DIR/config.kdl" "$CONFIG_DIR/config.kdl"; then
-  message INFO "Zellij configuration is up to date."
+  message INFO "Zellij 配置已是目前版本。"
 else
   # 在設定目錄先準備完整檔案，再備份及切換，避免覆寫符號連結的目標。
   CONFIG_STAGE=$(mktemp "$CONFIG_DIR/.config.kdl.XXXXXX")
@@ -205,17 +205,17 @@ else
   if [[ -e "$CONFIG_DIR/config.kdl" || -L "$CONFIG_DIR/config.kdl" ]]; then
     BACKUP=$(mktemp -d "$CONFIG_DIR/backup.$(date +%Y%m%d_%H%M%S).XXXXXX")
     cp -P "$CONFIG_DIR/config.kdl" "$BACKUP/config.kdl"
-    message INFO "Saved Zellij backup at $BACKUP/config.kdl"
+    message INFO "Zellij 已備份至 $BACKUP/config.kdl"
   fi
   mv "$CONFIG_STAGE" "$CONFIG_DIR/config.kdl"
-  message OK "Zellij configuration applied."
+  message OK "已套用 Zellij 配置。"
 fi
 
 echo ""
-message OK "Zellij ready in ${CONFIG_DIR}. Verified local autolock 0.3.0."
+message OK "Zellij 已設定於 ${CONFIG_DIR}，本機 autolock 0.3.0 驗證通過。"
 if [[ "$CONFIG_DIR" == "${XDG_CONFIG_HOME:-$HOME/.config}/tom/zellij" ]]; then
-  message INFO "After full setup, run tom and then zellij."
+  message INFO "完整安裝後先進入 tom，再執行 zellij。也可單獨執行下方指令。"
   printf 'zellij --config-dir %q\n' "$CONFIG_DIR"
 else
-  message INFO "Run zellij to start."
+  message INFO "執行 zellij 啟動。"
 fi

@@ -96,7 +96,7 @@ ln -s /usr/bin/true "$HOME/.local/bin/agy"
         brew.chmod(0o755)
         env = dict(self.env, PATH="/usr/bin:/bin", TERM="xterm")
         command = 'bash <(cat mac/install.sh) --check'
-        self.assertIn("Tools            Missing agy", self.cmd("bash", "-c", command, env=env, ok=False))
+        self.assertIn("開發工具    缺少 agy", self.cmd("bash", "-c", command, env=env, ok=False))
         self.assertFalse(log.exists())
         for answer in (b"\n", b"y\n"):
             master, slave = pty.openpty()
@@ -111,7 +111,7 @@ ln -s /usr/bin/true "$HOME/.local/bin/agy"
                 self.assertFalse(log.exists())
             else:
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-                self.assertIn("Checking again", proc.stdout)
+                self.assertIn("重新檢查", proc.stdout)
         self.assertIn("[OK]", self.installer("--check", env=env))
         self.assertEqual(log.read_text(), "install --cask antigravity-cli\n")
         self.cmd("bash", "mac/install.sh", "--check", "--defaults", env=env, ok=False)
@@ -246,19 +246,19 @@ ln -s /usr/bin/true "$HOME/.local/bin/agy"
         self.cmd("git", "config", "--file", str(config), "core.excludesFile", str(legacy))
         before = config.read_bytes()
         legacy.write_text(".DS_Store\nprivate.txt\n")
-        self.assertIn("Keeping custom core.excludesFile", self.installer())
+        self.assertIn("保留自訂 core.excludesFile", self.installer())
         self.assertEqual(legacy.read_text(), ".DS_Store\nprivate.txt\n")
         legacy.unlink()
         other = self.tmp / "other-ignore"
         other.write_text(".DS_Store\n")
         legacy.symlink_to(other)
-        self.assertIn("Keeping custom core.excludesFile", self.installer())
+        self.assertIn("保留自訂 core.excludesFile", self.installer())
         self.assertTrue(legacy.is_symlink())
         legacy.unlink()
         legacy.write_text(".DS_Store\n")
         with (self.home / ".config/git/ignore").open("a") as f:
             f.write("!.DS_Store\n")
-        self.assertIn("Keeping the original core.excludesFile", self.installer())
+        self.assertIn("保留原有 core.excludesFile", self.installer())
         self.assertTrue(legacy.exists())
         self.assertEqual(config.read_bytes(), before)
 
@@ -395,7 +395,7 @@ esac
         config = self.home / ".config/chezmoi/chezmoi.toml"
         config.parent.mkdir(parents=True)
         config.write_text(f'sourceDir = "{other}"\n')
-        self.assertIn("Another chezmoi source", self.installer(ok=False))
+        self.assertIn("已有其他 chezmoi 來源", self.installer(ok=False))
         self.assertEqual(config.read_text(), f'sourceDir = "{other}"\n')
         self.assertFalse((self.home / ".zshrc").exists())
 

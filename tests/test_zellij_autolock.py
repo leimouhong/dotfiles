@@ -148,7 +148,7 @@ exit 92
                 before = self.snapshot(config)
                 result = self.run_installer(mode, TEST_VERSION="0.44.0")
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("requires Zellij >= 0.45", result.stderr)
+                self.assertIn("需要 Zellij >= 0.45", result.stderr)
                 self.assertEqual(self.snapshot(config), before)
                 self.assertFalse(self.calls.exists())
 

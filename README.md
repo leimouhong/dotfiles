@@ -4,7 +4,7 @@
 
 ## 檢查與補裝
 
-已安裝的機器可直接檢查，無需重裝。選一條在目標帳戶執行。
+已安裝的機器無需重裝。Ubuntu 可在[安裝選單](#安裝)輸入 **4** 或 `check`，也可用以下指令直接檢查。
 
 ```bash
 # Mac
@@ -28,17 +28,18 @@ Ubuntu 依 `tom` 記錄判斷設備，無記錄時只檢查目前帳戶。可在
 bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/mac/install.sh)
 ```
 
-**Ubuntu 電腦或機器人**　支援 22.04、24.04、26.04 LTS（amd64／arm64）。按 Enter 預設選電腦。
+**Ubuntu 電腦或機器人**　支援 22.04、24.04、26.04 LTS（amd64／arm64）。按 Enter 預設選電腦，輸入 **4** 檢查現有環境。
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubuntu/install.sh)
 ```
 
-| 選項 | 安裝範圍 | 權限 |
+| 選項 | 功能 | 權限 |
 | --- | --- | --- |
 | 1 電腦 `--computer` | 系統、桌面工具及個人環境 | 需 sudo |
 | 2 機器人 `--robot` | 共用工具及個人環境，保留原有 ROS、系統 Python 和硬體設定 | 需 sudo |
 | 3 新帳戶 `--user` | 只設定目前帳戶，沿用共用工具及網路設定 | 免 sudo |
+| 4 檢查與補裝 `--check` | 先列出缺漏，輸入 `y` 才補裝 | 檢查免 sudo，補裝系統套件需 sudo |
 
 **Ubuntu 新帳戶**　電腦已完成安裝時，登入新帳戶後直接執行。
 

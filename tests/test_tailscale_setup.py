@@ -38,7 +38,7 @@ tailscale() {
 CONFIRM = r'''
 confirm() {
   record confirm "$1"
-  if [[ "$1" == *"exit node"* ]]; then
+  if [[ "$1" == *"Hetzner"* ]]; then
     [[ "$TAILSCALE_TEST_EXIT" == yes ]]
   else
     [[ "$TAILSCALE_TEST_OPT_IN" == yes ]]

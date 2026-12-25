@@ -39,15 +39,17 @@ show_profiles() {
   if [[ $cols =~ ^[1-9][0-9]*$ ]] && (( cols < 60 )); then compact=1; fi
   highlight INFO 'dotfiles / Ubuntu'
   printf '\n\n'
-  profile_row "$compact" '1) Computer' --computer 'System + user' WARN 'sudo required'
-  profile_row "$compact" '2) Robot'    --robot    'System + user' WARN 'sudo required'
-  profile_row "$compact" '3) New user' --user     'User only'     OK   'no sudo'
+  # 中文為全形，直接按顯示寬度補齊，避免 Bash printf 按 UTF-8 位元組計算。
+  profile_row "$compact" '1) 電腦        ' --computer '系統 + 個人環境  ' WARN '需 sudo'
+  profile_row "$compact" '2) 機器人      ' --robot    '系統 + 個人環境  ' WARN '需 sudo'
+  profile_row "$compact" '3) 新帳戶      ' --user     '僅個人環境       ' OK   '免 sudo'
+  profile_row "$compact" '4) 檢查與補裝  ' --check    '先檢查再確認     ' OK   '檢查免 sudo'
   printf '\n'
 }
 
 profile_row() {
-  highlight INFO "$2" 14
-  if [[ $1 == 0 ]]; then printf '%-13s%-16s' "$3" "$4"; fi
+  highlight INFO "$2"
+  if [[ $1 == 0 ]]; then printf '%-13s%s' "$3" "$4"; fi
   highlight "$5" "$6"
   printf '\n'
 }
@@ -56,16 +58,17 @@ usage() {
   show_profiles
   cat <<'EOF'
 bash ubuntu/install.sh [--check] [--computer | --robot | --user]
---check    Check tools, configs and services. Ask before installing missing tools.
 Ubuntu 22.04 / 24.04 / 26.04 LTS  -  amd64 / arm64
 
-Computer   Desktop tools, RustDesk on startup, optional Hetzner exit node.
-Robot      Keeps ROS and system Python. Tailscale clears the exit node if enabled.
-New user   Reuses shared tools. Leaves services and networking unchanged.
+電腦        安裝桌面工具及 RustDesk 背景服務，可選 Hetzner 出口節點。
+機器人      保留 ROS 和系統 Python。啟用 Tailscale 時會清除出口節點。
+新帳戶      沿用共用工具，不變更服務或網路設定。
+檢查與補裝  依 tom 記錄判斷設備，無記錄時只檢查目前帳戶。
 
-Run without options to choose a mode. Press Enter for Computer.
-Non-interactive runs require a mode and skip Tailscale.
-Enabling Tailscale also starts it at boot.
+不帶參數時可互動選擇，按 Enter 預設選電腦。
+檢查後輸入 y 才補裝。可在 --check 後加上設備或帳戶選項指定範圍。
+非互動執行需指定選項，略過 Tailscale，檢查時不補裝。
+完整安裝時若啟用 Tailscale，服務會隨開機啟動。
 EOF
 }
 
@@ -77,51 +80,55 @@ select_profile() {
       --check) CHECK_ONLY=1 ;;
       --computer|--robot|--user)
         if [[ -n "$INSTALL_PROFILE" ]]; then
-          message ERROR "Choose only one mode." >&2
+          message ERROR "請只選擇一種安裝模式。" >&2
           return 1
         fi
         INSTALL_PROFILE="${1#--}"
         ;;
-      *) message ERROR "Unknown option $1. Run with --help for usage." >&2; return 1 ;;
+      *) message ERROR "不支援的選項 $1，請用 --help 查看用法。" >&2; return 1 ;;
     esac
     shift
   done
-  if [[ -z "$INSTALL_PROFILE" && $CHECK_ONLY == 1 ]]; then
+  if [[ -z $INSTALL_PROFILE && $CHECK_ONLY == 0 ]]; then
+    if [[ ! -t 0 ]]; then
+      message ERROR "非互動執行請指定 --computer、--robot、--user 或 --check。" >&2
+      return 1
+    fi
+    local answer
+    show_profiles
+    while true; do
+      highlight input '選擇模式  1-4（Enter 選電腦）  ' >&2
+      read -r answer || return 1
+      case "${answer:-1}" in
+        1|computer|--computer) INSTALL_PROFILE=computer; break ;;
+        2|robot|--robot) INSTALL_PROFILE=robot; break ;;
+        3|user|--user) INSTALL_PROFILE=user; break ;;
+        4|check|--check) CHECK_ONLY=1; break ;;
+        *) message WARN "請輸入 1、2、3 或 4。" >&2 ;;
+      esac
+    done
+  fi
+
+  # 選單和 --check 共用同一套設備判斷，找不到記錄時不碰系統設定。
+  if [[ -z $INSTALL_PROFILE ]]; then
     local profile_file="${XDG_CONFIG_HOME:-$HOME/.config}/tom/profile"
     if [[ -f $profile_file ]]; then INSTALL_PROFILE=$(cat "$profile_file"); fi
     case "$INSTALL_PROFILE" in
       computer|robot) ;;
       *)
         INSTALL_PROFILE=user
-        message WARN "No saved device type. Checking this user only. Add --computer or --robot for system checks." ;;
+        message WARN "未記錄設備類型，只檢查目前帳戶。檢查系統請加 --computer 或 --robot。" ;;
     esac
   fi
-  if [[ -z "$INSTALL_PROFILE" ]]; then
-    if [[ ! -t 0 ]]; then
-      message ERROR "Non-interactive setup requires --computer, --robot or --user." >&2
-      return 1
-    fi
-    local answer
-    show_profiles
-    while [[ -z "$INSTALL_PROFILE" ]]; do
-      highlight input 'Select mode (1-3, Enter = 1) > ' >&2
-      read -r answer || return 1
-      case "${answer:-1}" in
-        1|computer|--computer) INSTALL_PROFILE=computer ;;
-        2|robot|--robot) INSTALL_PROFILE=robot ;;
-        3|user|--user) INSTALL_PROFILE=user ;;
-        *) message WARN "Enter 1, 2 or 3." >&2 ;;
-      esac
-    done
-  fi
   case "$INSTALL_PROFILE" in
-    computer) PROFILE_LABEL="Computer" ;;
-    robot) PROFILE_LABEL="Robot" ;;
-    user) PROFILE_LABEL="New user" ;;
+    computer) PROFILE_LABEL="電腦" ;;
+    robot) PROFILE_LABEL="機器人" ;;
+    user) PROFILE_LABEL="新帳戶" ;;
   esac
   printf '\n'
   if (( CHECK_ONLY )); then
-    message INFO "Ubuntu / Check   $PROFILE_LABEL (--$INSTALL_PROFILE)"
+    if [[ $INSTALL_PROFILE == user ]]; then PROFILE_LABEL="目前帳戶"; fi
+    message INFO "Ubuntu 檢查  $PROFILE_LABEL (--$INSTALL_PROFILE)"
   else
     message INFO "Ubuntu / $PROFILE_LABEL  (--$INSTALL_PROFILE)"
   fi
@@ -139,7 +146,7 @@ apt_get() {
     # 關閉內層 dpkg 等待，讓每次操作只用一個等候上限，不中斷正在安裝的套件。
     if sudo env LC_ALL=C apt-get -o DPkg::Lock::Timeout=0 "$@" 2>"$err"; then
       cat "$err" >&2
-      if (( waited )); then message OK "APT lock released. Operation complete."; fi
+      if (( waited )); then message OK "APT 已解除鎖定，操作完成。"; fi
       return 0
     else
       result=$?
@@ -150,15 +157,15 @@ apt_get() {
     fi
     if (( waited >= 300 )); then
       cat "$err" >&2
-      message ERROR "APT still locked after 300 seconds. Retry when other updates finish." >&2
+      message ERROR "APT 已鎖定 300 秒，請等其他更新完成後重試。" >&2
       return "$result"
     fi
     if (( waited == 0 )); then
       holder=$(sed -n 's/^E: Could not get lock .*held by process //p' "$err")
-      message WARN "APT is busy${holder:+. Lock holder PID $holder}."
+      message WARN "APT 正由其他程序使用${holder:+，PID $holder}。"
     fi
     if (( waited % 15 == 0 )); then
-      message INFO "Waited $waited / 300 seconds. Retrying every 5 seconds."
+      message INFO "已等待 $waited / 300 秒，每 5 秒重試一次。"
     fi
     sleep 5 || return 1
     waited=$((waited + 5))
@@ -185,7 +192,7 @@ install_rustdesk_package() (
     case "$arch" in
       amd64) release_arch=x86_64 ;;
       arm64) release_arch=aarch64 ;;
-      *) message ERROR "RustDesk does not support $arch." >&2; return 1 ;;
+      *) message ERROR "RustDesk 不支援 $arch 架構。" >&2; return 1 ;;
     esac
     tag=$(_latest_v rustdesk/rustdesk)
     version="${tag#v}"
@@ -197,12 +204,12 @@ install_rustdesk_package() (
       -o "$stage/rustdesk.deb"
     if [[ $(dpkg-deb -f "$stage/rustdesk.deb" Package) != rustdesk ||
           $(dpkg-deb -f "$stage/rustdesk.deb" Architecture) != "$arch" ]]; then
-      message ERROR "Invalid RustDesk package or architecture mismatch. Installation stopped." >&2
+      message ERROR "RustDesk 套件無效或架構不符，已停止安裝。" >&2
       return 1
     fi
     apt_get install --no-remove -y "$stage/rustdesk.deb"
   else
-    message INFO "Keeping the existing RustDesk version and settings."
+    message INFO "保留現有 RustDesk 版本及設定。"
   fi
 )
 
@@ -212,7 +219,7 @@ install_rustdesk() (
   sudo systemctl enable --now rustdesk.service
   sudo systemctl is-enabled --quiet rustdesk.service
   sudo systemctl is-active --quiet rustdesk.service
-  message OK "RustDesk is running and will start at boot."
+  message OK "RustDesk 背景服務已啟動，並已設定開機自啟。"
 )
 
 confirm() {
@@ -225,13 +232,13 @@ confirm() {
 
 configure_tailscale() (
   set -euo pipefail
-  local hint="Starts at boot. Enter keeps the current network settings."
+  local hint="啟用後會開機自啟，按 Enter 保留目前網路設定。"
   if [[ "$INSTALL_PROFILE" == robot ]]; then
-    hint="Remote access only. Starts at boot and clears the exit node."
-    if [[ -t 0 ]]; then message WARN "Enabling Tailscale keeps local DNS and rejects subnet routes." >&2; fi
+    hint="僅供遠端連線。啟用後會開機自啟，並清除現有出口節點。"
+    if [[ -t 0 ]]; then message WARN "啟用後保留本機 DNS，不接受其他裝置宣告的子網路由。" >&2; fi
   fi
-  if ! confirm "Enable Tailscale?" "$hint"; then
-    message INFO "Network settings unchanged."
+  if ! confirm "啟用 Tailscale？" "$hint"; then
+    message INFO "保留目前網路設定。"
     return 0
   fi
   if ! command -v tailscale >/dev/null 2>&1; then
@@ -250,7 +257,7 @@ configure_tailscale() (
   else
     sudo systemctl enable --now tailscaled
   fi
-  message INFO "First login? Open the Tailscale link below to sign in."
+  message INFO "首次使用請開啟下方連結，登入 Tailscale。"
   if [[ "$INSTALL_PROFILE" == robot ]]; then
     local backend_state
     backend_state=$(sudo tailscale status --json \
@@ -264,15 +271,15 @@ configure_tailscale() (
       *) sudo tailscale up ;;
     esac
     sudo systemctl enable tailscaled
-    message OK "Remote access enabled. Using local DNS and the original internet route."
+    message OK "已啟用遠端連線，沿用原本的網路出口及 DNS。"
   else
     # 已登入時不帶偏好旗標，保留既有 exit node 等設定。
     sudo tailscale up
-    if confirm "Use Hetzner as the exit node?" "Hetzner (100.78.131.72) enables LAN access. Enter keeps the current exit node."; then
+    if confirm "使用 Hetzner 作為出口節點？" "選用 Hetzner（100.78.131.72）會同時允許存取本地 LAN。按 Enter 保留目前出口。"; then
       sudo tailscale set --exit-node=100.78.131.72 --exit-node-allow-lan-access=true
-      message OK "Hetzner exit node enabled with LAN access."
+      message OK "已使用 Hetzner 出口節點，並允許存取本地 LAN。"
     else
-      message INFO "Exit node unchanged."
+      message INFO "保留目前的出口節點設定。"
     fi
   fi
   sudo systemctl is-enabled --quiet tailscaled
@@ -290,7 +297,7 @@ install_codex() (
   umask 077
   mkdir -p "$config_dir"
   if [[ -e "$config_dir/config.toml" || -L "$config_dir/config.toml" ]]; then
-    message INFO "Keeping existing Codex settings and login."
+    message INFO "保留原有 Codex 設定及登入資料。"
     return 0
   fi
   # 新帳戶只初始化使用偏好，權限由各帳戶自行選擇。
@@ -311,7 +318,7 @@ install_claude_code() (
     # 原生執行檔由各平台的 optional dependency 提供。
     npm install --global --include=optional @anthropic-ai/claude-code@latest || return 1
   else
-    message INFO "Keeping the installed Claude Code version, settings and login."
+    message INFO "保留現有 Claude Code 版本、設定及登入資料。"
   fi
   command claude --version
 )
@@ -323,18 +330,18 @@ install_agy() (
     return
   fi
   if [[ -e "$target" || -L "$target" ]]; then
-    message WARN "Path already in use. Check $target before retrying." >&2
+    message WARN "路徑已被使用，請檢查 $target 後重試。" >&2
     return 1
   fi
 
   # 官方安裝器會驗證 SHA-512，並執行 agy install。讓它在暫存家目錄初始化，
   # 驗證成功後才把執行檔放進目前帳戶，以免另行修改 Shell 啟動檔。
-  message INFO "Downloading and verifying agy. This can take a few minutes."
+  message INFO "正在下載並驗證 agy，可能需要幾分鐘。"
   stage=$(mktemp -d "$HOME/.local/bin/.agy.XXXXXX") || return 1
   trap 'rm -rf "$stage"' EXIT
   curl -fsSL --retry 3 https://antigravity.google/cli/install.sh -o "$stage/install.sh" || return 1
   if ! grep -Eq '^#!.*bash' "$stage/install.sh" || ! bash -n "$stage/install.sh"; then
-    message ERROR "Invalid Antigravity CLI installer. Expected a Bash script." >&2
+    message ERROR "Antigravity CLI 安裝檔無效，預期為 Bash 腳本。" >&2
     return 1
   fi
   if ! env HOME="$stage" XDG_CONFIG_HOME="$stage/.config" XDG_CACHE_HOME="$stage/.cache" \
@@ -389,7 +396,7 @@ check_zellij_version() {
   version=$(zellij --version)
   if [[ ! "$version" =~ ^zellij[[:space:]]+([0-9]+)\.([0-9]+) ]] ||
      (( BASH_REMATCH[1] == 0 && BASH_REMATCH[2] < 45 )); then
-    message ERROR "autolock 0.3.0 requires Zellij >= 0.45. Upgrade Zellij first." >&2
+    message ERROR "autolock 0.3.0 需要 Zellij >= 0.45，請先更新 Zellij。" >&2
     return 1
   fi
 }
@@ -425,7 +432,7 @@ prepare_zellij_autolock() {
       -o "$stage/$name"
   fi
   if ! autolock_valid "$stage/$name"; then
-    message ERROR "Invalid autolock file or SHA-256 mismatch. Existing files unchanged." >&2
+    message ERROR "autolock 檔案無效或 SHA-256 不符，保留現有檔案。" >&2
     return 1
   fi
 
@@ -496,7 +503,7 @@ input_packages() {
 install_fcitx5() (
   set -euo pipefail
   if [[ $EUID -eq 0 ]]; then
-    message ERROR "Run as a regular user. The installer calls sudo when needed." >&2
+    message ERROR "請以一般使用者執行，安裝時會按需使用 sudo。" >&2
     exit 1
   fi
 
@@ -510,8 +517,8 @@ install_fcitx5() (
     cp -p "$HOME/.xinputrc" "$backup_file"
   fi
   if ! im-config -n fcitx5; then
-    message ERROR "im-config could not enable Fcitx5. Check ~/.xinputrc." >&2
-    message INFO "Existing settings kept. Run im-config to select Fcitx5." >&2
+    message ERROR "im-config 無法啟用 Fcitx5，請檢查 ~/.xinputrc。" >&2
+    message INFO "已保留原設定，可執行 im-config 選擇 Fcitx5。" >&2
     exit 1
   fi
 
@@ -536,10 +543,10 @@ Layout=
 0=Default
 EOF
   else
-    message INFO "Keeping the Fcitx5 profile. Add Pinyin in fcitx5-configtool if needed."
+    message INFO "保留現有輸入法清單。如缺少拼音，請用 fcitx5-configtool 加入。"
   fi
 
-  message INFO "Press Ctrl+Space to switch input methods."
+  message INFO "按 Ctrl+Space 切換輸入法。"
 )
 
 # 保留官方 tag；HTTP / JSON 錯誤立即停止，避免拼出空白版本的下載網址。
@@ -548,7 +555,7 @@ _latest_v() {
   tag=$(curl -fsSL --retry 3 "https://api.github.com/repos/$1/releases/latest" \
     | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])') || return 1
   if [[ ! "$tag" =~ ^v?[0-9]+(\.[0-9]+)+$ ]]; then
-    message ERROR "Invalid release tag for $1 ($tag)." >&2
+    message ERROR "$1 的版本標籤無效（$tag）。" >&2
     return 1
   fi
   printf '%s\n' "$tag"
@@ -576,7 +583,7 @@ prepare_sources() {
 }
 
 install_vscode() {
-  message INFO "Installing VS Code"
+  message INFO "安裝 VS Code"
   # 已有 Microsoft 來源時沿用其簽章金鑰，避免 .sources 與 .list 的 Signed-By 衝突。
   if ! apt-cache madison code | grep -E 'https://packages\.microsoft\.com/repos/code/?[[:space:]]' >/dev/null; then
     curl -fsSL --retry 3 https://packages.microsoft.com/keys/microsoft.asc -o "$WORK_DIR/microsoft.asc"
@@ -590,7 +597,7 @@ install_vscode() {
 }
 
 install_keyd() {
-  message INFO "Building keyd from source"
+  message INFO "從原始碼安裝 keyd"
   KEYD_SRC="$WORK_DIR/keyd"
   KEYD_TAG=$(
     git ls-remote --tags --refs https://github.com/rvaiya/keyd.git 'v*' \
@@ -612,23 +619,23 @@ install_keyd() {
 }
 
 install_desktop_tools() {
-  message INFO "Installing Fcitx5 and Pinyin"
+  message INFO "安裝 Fcitx5 和拼音輸入法"
   install_fcitx5
 
   install_vscode
 
-  message INFO "Installing RustDesk and enabling its background service"
+  message INFO "安裝 RustDesk 並啟用背景服務"
   install_rustdesk
 
   install_keyd
 
-  message INFO "Applying keyd mappings and enabling the service"
+  message INFO "套用 keyd 鍵盤映射並啟用服務"
   sudo install -d -m 0755 /etc/keyd
   if ! sudo cmp -s "$SCRIPT_DIR/keyd/default.conf" /etc/keyd/default.conf; then
     if sudo test -e /etc/keyd/default.conf || sudo test -L /etc/keyd/default.conf; then
       KEYD_BACKUP=$(sudo mktemp "/etc/keyd/default.conf.backup.$(date +%Y%m%d_%H%M%S).XXXXXX")
       sudo cp -P /etc/keyd/default.conf "$KEYD_BACKUP"
-      message INFO "Saved keyd backup at $KEYD_BACKUP"
+      message INFO "keyd 已備份至 $KEYD_BACKUP"
       unset KEYD_BACKUP
     fi
     # 先準備新檔，再替換目的檔；原設定若為符號連結，不改動其來源。
@@ -639,12 +646,12 @@ install_desktop_tools() {
   sudo systemctl enable keyd
   sudo systemctl restart keyd
   sudo systemctl is-active --quiet keyd
-  message OK "keyd enabled. Hold Tab and press h, j, k or l to move the cursor."
+  message OK "已啟用 keyd，按住 Tab 搭配 h、j、k、l 移動游標。"
 }
 
 install_ros() {
   if [[ "$UBUNTU_CODENAME" == jammy ]]; then
-    message INFO "Installing ROS 2 Humble"
+    message INFO "安裝 ROS 2 Humble"
     apt_get install -y locales
     sudo locale-gen en_US en_US.UTF-8
     # 只產生 ROS 可用的 locale，保留 Ubuntu 原本的全域語系。
@@ -664,10 +671,10 @@ install_ros() {
       if [[ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]]; then
         sudo rosdep init
       fi
-      rosdep update || message WARN "rosdep update failed. Run rosdep update again later."
+      rosdep update || message WARN "rosdep update 失敗，請稍後重新執行。"
     fi
   else
-    message INFO "Skipping ROS 2 Humble. Requires an Ubuntu 22.04 computer."
+    message INFO "略過 ROS 2 Humble，僅在 Ubuntu 22.04 電腦安裝。"
   fi
 }
 
@@ -676,32 +683,32 @@ shared_tools=(rg fd bat dust delta fzf eza nvim lazygit zellij tom)
 install_shared_tool() {
   case "$1" in
     rg)
-      message INFO "Installing ripgrep"
+      message INFO "安裝 ripgrep"
       RG_VER=$(_latest BurntSushi/ripgrep)
       _install_tar_binary BurntSushi/ripgrep "$RG_VER" "ripgrep-${RG_VER}-${RG_ARCH}.tar.gz" "ripgrep-${RG_VER}-${RG_ARCH}/rg" rg ;;
     fd)
-      message INFO "Installing fd"
+      message INFO "安裝 fd"
       FD_VER=$(_latest sharkdp/fd)
       _install_tar_binary sharkdp/fd "v$FD_VER" "fd-v${FD_VER}-${FD_ARCH}.tar.gz" "fd-v${FD_VER}-${FD_ARCH}/fd" fd ;;
     bat)
-      message INFO "Installing bat"
+      message INFO "安裝 bat"
       BAT_VER=$(_latest sharkdp/bat)
       _install_tar_binary sharkdp/bat "v$BAT_VER" "bat-v${BAT_VER}-${FD_ARCH}.tar.gz" "bat-v${BAT_VER}-${FD_ARCH}/bat" bat ;;
     dust)
-      message INFO "Installing dust"
+      message INFO "安裝 dust"
       DUST_VER=$(_latest bootandy/dust)
       _install_tar_binary bootandy/dust "v$DUST_VER" "dust-v${DUST_VER}-${FD_ARCH}.tar.gz" "dust-v${DUST_VER}-${FD_ARCH}/dust" dust ;;
     delta)
-      message INFO "Installing delta"
+      message INFO "安裝 delta"
       DELTA_VER=$(_latest dandavison/delta)
       _install_tar_binary dandavison/delta "$DELTA_VER" "delta-${DELTA_VER}-${DELTA_ARCH}.tar.gz" "delta-${DELTA_VER}-${DELTA_ARCH}/delta" delta ;;
     fzf)
-      message INFO "Installing fzf"
+      message INFO "安裝 fzf"
       FZF_VER=$(_latest junegunn/fzf)
       _install_tar_binary junegunn/fzf "v$FZF_VER" "fzf-${FZF_VER}-linux_${DPKG_ARCH}.tar.gz" fzf fzf
       ;;
     eza)
-      message INFO "Installing eza"
+      message INFO "安裝 eza"
       case "$UBUNTU_CODENAME" in
         noble|resolute)
           apt_get install -y eza
@@ -719,7 +726,7 @@ install_shared_tool() {
           ;;
       esac ;;
     nvim)
-      message INFO "Installing Neovim ($DPKG_ARCH)"
+      message INFO "安裝 Neovim（$DPKG_ARCH）"
       NVIM_TAG=$(_latest_v neovim/neovim)
       curl -fsSL --retry 3 -o "$WORK_DIR/nvim.tar.gz" \
         "https://github.com/neovim/neovim/releases/download/${NVIM_TAG}/nvim-linux-${NVIM_ARCH}.tar.gz"
@@ -734,16 +741,16 @@ install_shared_tool() {
       fi
       sudo ln -sfn "$NVIM_DEST/bin/nvim" /usr/local/bin/nvim ;;
     lazygit)
-      message INFO "Installing lazygit"
+      message INFO "安裝 lazygit"
       LAZYGIT_VERSION=$(_latest jesseduffield/lazygit)
       _install_tar_binary jesseduffield/lazygit "v$LAZYGIT_VERSION" "lazygit_${LAZYGIT_VERSION}_linux_${LG_ARCH}.tar.gz" lazygit lazygit ;;
     zellij)
-      message INFO "Installing Zellij"
+      message INFO "安裝 Zellij"
       ZELLIJ_TAG=$(_latest_v zellij-org/zellij)
       _install_tar_binary zellij-org/zellij "$ZELLIJ_TAG" "zellij-${ZJ_ARCH}.tar.gz" zellij zellij
       unset ZELLIJ_TAG ;;
     tom)
-      message INFO "Installing tom"
+      message INFO "安裝 tom"
       # 所有帳戶共用這個入口。啟動時依目前帳戶的 HOME 讀取設定。
       bash -n "$SCRIPT_DIR/tom"
       sudo install -m 0755 "$SCRIPT_DIR/tom" /usr/local/bin/tom ;;
@@ -770,17 +777,17 @@ detect_arch() {
       DELTA_ARCH="aarch64-unknown-linux-gnu"
       ZJ_ARCH="aarch64-unknown-linux-musl"
       ;;
-    *) message ERROR "Unsupported architecture ($DPKG_ARCH)." >&2; exit 1 ;;
+    *) message ERROR "不支援 $DPKG_ARCH 架構。" >&2; exit 1 ;;
   esac
 }
 
 install_system() {
   local tool
   detect_arch
-  message INFO "Updating APT package lists"
+  message INFO "更新 APT 套件清單"
   apt_get update -qq
 
-  message INFO "Installing shared development tools and dependencies"
+  message INFO "安裝共用開發工具及相依套件"
   apt_get install -y software-properties-common
   sudo add-apt-repository --no-update -y universe
   apt_get update -qq
@@ -788,7 +795,7 @@ install_system() {
   base_packages
   apt_get install -y "${packages[@]}"
   if ! command -v python3 >/dev/null 2>&1; then
-    message ERROR "System python3 is missing. Robot mode keeps the system Python unchanged." >&2
+    message ERROR "缺少系統 python3，機器人模式會保留原有系統 Python。" >&2
     exit 1
   fi
 
@@ -808,7 +815,7 @@ check_user_prerequisites() {
   done
   [[ -x /usr/local/bin/tom ]] || missing+=(/usr/local/bin/tom)
   if (( ${#missing[@]} )); then
-    message ERROR "Missing shared tools (${missing[*]}). Ask an admin to run --computer first." >&2
+    message ERROR "缺少共用工具 ${missing[*]}，請管理員先執行 --computer 安裝。" >&2
     return 1
   fi
   check_zellij_version
@@ -831,18 +838,18 @@ home = Path.home().resolve()
 for value in sys.argv[1:]:
     path = Path(value)
     if not path.is_absolute() or home not in path.resolve().parents:
-        sys.exit(f"--user requires a path inside your home directory. Check {path}")
+        sys.exit(f"路徑必須位於目前帳戶的家目錄內，請檢查 {path}")
 PY
 }
 
 install_zoxide() {
-  message INFO "Installing zoxide"
+  message INFO "安裝 zoxide"
   curl -fsSL --retry 3 https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh -o "$WORK_DIR/zoxide-install.sh"
   bash "$WORK_DIR/zoxide-install.sh" --sudo=false
 }
 
 install_blesh() {
-  message INFO "Installing ble.sh"
+  message INFO "安裝 ble.sh"
   BLE_SRC="$WORK_DIR/blesh"
   git clone -q --recursive https://github.com/akinomyoga/ble.sh.git "$BLE_SRC"
   make -C "$BLE_SRC" install PREFIX="$HOME/.local" --quiet
@@ -851,7 +858,7 @@ install_blesh() {
 }
 
 prepare_node() {
-  message INFO "Installing nvm"
+  message INFO "安裝 nvm"
   export NVM_DIR="$HOME/.nvm"
   if [[ ! -s "$NVM_DIR/nvm.sh" ]]; then
     mkdir -p "$NVM_DIR"
@@ -871,15 +878,27 @@ install_uv() {
 }
 
 service_status() {
-  local service=$1 state enabled
+  local service=$1 state enabled status_text boot_text
   state=$(systemctl is-active "$service" 2>/dev/null || true)
   enabled=$(systemctl is-enabled "$service" 2>/dev/null || true)
+  case "$state" in
+    active) status_text=運行中 ;;
+    inactive) status_text=未啟動 ;;
+    failed) status_text=啟動失敗 ;;
+    *) status_text=${state:-無法取得狀態} ;;
+  esac
+  case "$enabled" in
+    enabled) boot_text=已設開機自啟 ;;
+    disabled) boot_text=未設開機自啟 ;;
+    not-found) boot_text=找不到服務 ;;
+    *) boot_text=${enabled:-開機自啟狀態未知} ;;
+  esac
   if [[ $service == tailscaled ]]; then
-    message INFO "Tailscale        ${state:-unavailable}, ${enabled:-unknown} (optional)"
+    message INFO "Tailscale   $status_text，$boot_text（選用）"
   elif [[ $state == active && $enabled == enabled ]]; then
-    message OK "Service          $service active, enabled"
+    message OK "系統服務    $service $status_text，$boot_text"
   else
-    message WARN "Service          $service ${state:-unavailable}, ${enabled:-unknown}"
+    message WARN "系統服務    $service $status_text，$boot_text"
     issues=1
   fi
 }
@@ -895,9 +914,9 @@ ubuntu_inventory() {
     type -P "$tool" >/dev/null || personal+=("$tool")
   done
   if (( ${#personal[@]} )); then
-    message WARN "User tools       Missing ${personal[*]}"
+    message WARN "個人工具    缺少 ${personal[*]}"
   else
-    message OK "User tools       Shell, Node, Python, Neovim providers, codex, claude, agy"
+    message OK "個人工具    Shell、Node、Python、Neovim 支援、codex、claude、agy"
   fi
   for tool in "${shared_tools[@]}"; do
     if [[ $tool == tom ]]; then
@@ -912,7 +931,7 @@ ubuntu_inventory() {
     done
   else
     if [[ $INSTALL_PROFILE == robot ]] && ! type -P python3 >/dev/null; then
-      message WARN "System python3 missing. Robot mode preserves system Python."
+      message WARN "缺少系統 python3，機器人模式不會更換系統 Python。"
       issues=1
     fi
     base_packages
@@ -933,20 +952,20 @@ ubuntu_inventory() {
       fi
     done
     if (( ${#apt_missing[@]} )); then
-      message WARN "Packages         Missing ${apt_missing[*]}"
+      message WARN "系統套件    缺少 ${apt_missing[*]}"
     else
-      message OK "Packages         $PROFILE_LABEL dependencies"
+      message OK "系統套件    ${PROFILE_LABEL}所需套件已齊全"
     fi
   fi
   if (( ${#shared[@]} )); then
-    message WARN "Shared tools     Missing ${shared[*]}"
+    message WARN "共用工具    缺少 ${shared[*]}"
     if [[ $INSTALL_PROFILE == user ]]; then
-      message INFO "Shared tools require an admin. User mode never runs sudo."
+      message INFO "共用工具需由管理員安裝。個人模式不會使用 sudo。"
       issues=1
       shared=()
     fi
   else
-    message OK "Shared tools     tom, shell tools, Neovim and Zellij"
+    message OK "共用工具    tom、命令列工具、Neovim、Zellij"
   fi
 
   for file in "$config"/tom/{profile,bashrc,zellij/config.kdl} \
@@ -972,10 +991,10 @@ ubuntu_inventory() {
     [[ -f "$config/fcitx5/profile" ]] || files+=(fcitx5/profile)
   fi
   if (( ${#files[@]} )); then
-    message WARN "Config           Missing or invalid ${files[*]}"
+    message WARN "配置檔案    缺少或無效 ${files[*]}"
     issues=1
   else
-    message OK "Config           tom, Bash, LazyVim, Zellij and Codex"
+    message OK "配置檔案    tom、Bash、LazyVim、Zellij、Codex"
   fi
   if [[ $INSTALL_PROFILE == computer ]]; then
     service_status keyd
@@ -983,12 +1002,12 @@ ubuntu_inventory() {
   fi
   if [[ $INSTALL_PROFILE != user ]]; then
     if systemctl is-active --quiet ssh.service 2>/dev/null || systemctl is-active --quiet ssh.socket 2>/dev/null; then
-      message OK "SSH              Active"
+      message OK "SSH         運行中"
     else
-      message INFO "SSH              Inactive or unavailable"
+      message INFO "SSH         未啟動或無法取得狀態"
     fi
     if type -P tailscale >/dev/null; then service_status tailscaled
-    else message INFO "Tailscale        Not installed (optional)"; fi
+    else message INFO "Tailscale   未安裝（選用）"; fi
   fi
 }
 
@@ -1004,7 +1023,7 @@ install_missing_tools() {
       # A dependency may already have supplied the tool.
       if [[ $tool != tom ]] && type -P "$tool" >/dev/null; then continue; fi
       if [[ -e /usr/local/bin/$tool || -L /usr/local/bin/$tool ]]; then
-        message WARN "Keeping existing /usr/local/bin/$tool. Check permissions and PATH." >&2
+        message WARN "保留現有 /usr/local/bin/$tool，請檢查權限及 PATH。" >&2
         continue
       fi
       case "$tool" in
@@ -1047,17 +1066,17 @@ ubuntu_check() {
   done
   ubuntu_inventory
   if (( ${#personal[@]} + ${#shared[@]} + ${#apt_missing[@]} )); then
-    prompt='Install missing user tools only?'
+    prompt='補裝缺少的個人工具？'
     if (( ${#shared[@]} + ${#apt_missing[@]} )); then
-      message INFO "System packages may start their own services. Tailscale stays unchanged."
-      prompt='Install missing tools and packages (requires sudo)?'
+      message INFO "系統套件可能自行啟動服務。保留 Tailscale 設定。"
+      prompt='補裝缺少的工具和系統套件（需 sudo）？'
     fi
-    if ! confirm "$prompt"; then message INFO "No changes made."; return 1; fi
+    if ! confirm "$prompt"; then message INFO "未作任何變更。"; return 1; fi
     WORK_DIR=$(mktemp -d)
     trap 'rm -rf "$WORK_DIR"' EXIT
     if [[ $INSTALL_PROFILE == robot ]]; then clear_proxy_environment; fi
     install_missing_tools
-    message INFO "Checking again"
+    message INFO "重新檢查"
     ubuntu_inventory
   fi
   (( ${#personal[@]} + ${#shared[@]} + ${#apt_missing[@]} == 0 && issues == 0 ))
@@ -1074,7 +1093,7 @@ fi
 select_profile "$@"
 
 if [[ "$(uname -s)" != Linux ]]; then
-  message ERROR "This installer requires Ubuntu." >&2
+  message ERROR "此安裝腳本僅適用於 Ubuntu。" >&2
   exit 1
 fi
 
@@ -1086,11 +1105,11 @@ else
   UBUNTU_CODENAME=""
 fi
 if [[ "${ID:-}" != ubuntu ]]; then
-  message ERROR "This installer requires Ubuntu." >&2
+  message ERROR "此安裝腳本僅適用於 Ubuntu。" >&2
   exit 1
 fi
 if [[ $EUID -eq 0 ]]; then
-  message ERROR "Run as the target user without sudo." >&2
+  message ERROR "請登入要設定的帳戶，直接執行腳本，無需加 sudo。" >&2
   exit 1
 fi
 
@@ -1104,7 +1123,7 @@ WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 if [[ "$INSTALL_PROFILE" == user ]]; then
-  message INFO "Checking shared tools and user directories"
+  message INFO "檢查共用工具與個人設定目錄"
   check_user_prerequisites
   # --user 是安裝範圍。tom 仍使用電腦或機器人的執行設定。
   TOM_PROFILE=computer
@@ -1136,7 +1155,7 @@ if [[ "$INSTALL_PROFILE" == user ]]; then
   export npm_config_prefix="$HOME/.local"
 fi
 
-message INFO "Configuring uv and Neovim providers"
+message INFO "設定 uv 和 Neovim 的 Python、Node.js 支援"
 (
   set -euo pipefail
 
@@ -1149,57 +1168,57 @@ message INFO "Configuring uv and Neovim providers"
     install_uv
   fi
 
-  message INFO "Installing Python 3.12 and pynvim"
+  message INFO "安裝 Python 3.12 和 pynvim"
   # uv 管理的 Python 僅供個人工具使用，保留 Ubuntu／機器人的系統 python3。
   uv python install 3.12
   if [[ ! -x "$HOME/.local/bin/pynvim-python" ]]; then
     uv tool install --managed-python --python 3.12 'pynvim>=0.6.0'
   fi
   if ! "$HOME/.local/bin/pynvim-python" -c 'import pynvim, sys; assert sys.version_info[:2] == (3, 12)'; then
-    message ERROR "Check ~/.local/bin/pynvim-python. Neovim needs Python 3.12 and pynvim." >&2
+    message ERROR "請檢查 ~/.local/bin/pynvim-python，Neovim 需要 Python 3.12 和 pynvim。" >&2
     exit 1
   fi
 
-  message INFO "Installing the Node.js provider and tree-sitter"
+  message INFO "安裝 Node.js 支援及 tree-sitter"
   npm install --global neovim
   # LazyVim / nvim-treesitter 編譯 parser 使用。
   npm install --global tree-sitter-cli
 
-  message INFO "Verifying Neovim Python and Node.js providers"
+  message INFO "驗證 Neovim 的 Python 和 Node.js 支援"
   cat > "$WORK_DIR/check-provider.lua" <<'LUA'
 vim.g.python3_host_prog = vim.fn.expand("~/.local/bin/pynvim-python")
-assert(vim.fn.has("python3") == 1, "Python provider unavailable")
-assert(vim.fn.py3eval("6 * 7") == 42, "Python evaluation failed")
+assert(vim.fn.has("python3") == 1, "Python 支援無法使用")
+assert(vim.fn.py3eval("6 * 7") == 42, "Python 運算失敗")
 local version = vim.fn.py3eval('__import__("sys").version.split()[0]')
-assert(version:match("^3%.12%."), "Expected Python 3.12, got " .. version)
+assert(version:match("^3%.12%."), "需要 Python 3.12，目前版本為 " .. version)
 vim.cmd([[python3 vim.vars['provider_check'] = 'ok']])
-assert(vim.g.provider_check == "ok", "Python RPC failed")
-assert(vim.fn["provider#node#Prog"]() ~= "", "Node provider unavailable")
+assert(vim.g.provider_check == "ok", "Python RPC 驗證失敗")
+assert(vim.fn["provider#node#Prog"]() ~= "", "Node.js 支援無法使用")
 local channel = vim.fn["remote#host#Require"]("node")
-assert(channel > 0 and vim.fn.rpcrequest(channel, "poll") == "ok", "Node RPC failed")
-print("Neovim providers OK; Python " .. version)
+assert(channel > 0 and vim.fn.rpcrequest(channel, "poll") == "ok", "Node.js RPC 驗證失敗")
+print("Neovim 驗證通過，Python " .. version)
 LUA
   nvim --headless -u NONE -i NONE -n -l "$WORK_DIR/check-provider.lua"
 )
 
-message INFO "Configuring tom, Bash, LazyVim and Zellij"
+message INFO "設定 tom、Bash、LazyVim 和 Zellij"
 install_personal_environment
 
-message INFO "Setting up Codex CLI        (codex)"
+message INFO "設定 Codex CLI        (codex)"
 install_codex
 
 claude_failed=0
 agy_failed=0
-message INFO "Setting up Claude Code      (claude)"
+message INFO "設定 Claude Code      (claude)"
 if ! install_claude_code; then
   claude_failed=1
-  message ERROR "Claude Code installation or version check failed." >&2
+  message ERROR "Claude Code 安裝或版本驗證失敗。" >&2
 fi
 
-message INFO "Setting up Antigravity CLI  (agy)"
+message INFO "設定 Antigravity CLI  (agy)"
 if ! install_agy; then
   agy_failed=1
-  message ERROR "Antigravity CLI installation or version check failed." >&2
+  message ERROR "Antigravity CLI 安裝或版本驗證失敗。" >&2
 fi
 
 if [[ "$INSTALL_PROFILE" != user ]]; then
@@ -1208,26 +1227,26 @@ fi
 
 printf '\n'
 if (( claude_failed || agy_failed )); then
-  message WARN "Ubuntu / $PROFILE_LABEL  Some tools need a retry." >&2
+  message WARN "Ubuntu / $PROFILE_LABEL  部分工具需重試" >&2
 else
-  message OK "Ubuntu / $PROFILE_LABEL  Setup complete."
+  message OK "Ubuntu / $PROFILE_LABEL  安裝完成"
 fi
 printf '\n'
-shortcut tom    'Start your personal Bash shell'
-shortcut exit   'Return to the original shell'
-shortcut nvim   'Open LazyVim'
-shortcut zellij 'Start a terminal session'
+shortcut tom    '進入個人 Bash'
+shortcut exit   '返回原本的 Shell'
+shortcut nvim   '開啟 LazyVim'
+shortcut zellij '開啟終端工作階段'
 printf '\n'
-message INFO "Set TOM_AUTO_START=1 in ~/.bashrc for local terminals. SSH stays manual."
+message INFO "在 ~/.bashrc 設定 TOM_AUTO_START=1 可在本機自動進入 tom。SSH 仍需手動啟用。"
 if [[ "$INSTALL_PROFILE" == computer ]]; then
-  message INFO "Sign out and back in to activate Fcitx5."
+  message INFO "請登出桌面再登入，讓 Fcitx5 生效。"
 fi
 if (( claude_failed )); then
-  message INFO "Retry Claude Code with the following command" >&2
+  message INFO "請執行以下指令重新安裝 Claude Code" >&2
   printf '%s\n' 'npm install --global --prefix ~/.local --include=optional @anthropic-ai/claude-code@latest' >&2
 fi
 if (( agy_failed )); then
-  message WARN "Check your network and PATH. If agy is missing, install it without sudo" >&2
+  message WARN "請檢查網路和 PATH。如果缺少 agy，可用以下指令安裝（免 sudo）" >&2
   printf '%s\n' 'bash <(curl -fsSL https://antigravity.google/cli/install.sh)' 'agy --version' >&2
 fi
 if (( claude_failed || agy_failed )); then exit 1; fi

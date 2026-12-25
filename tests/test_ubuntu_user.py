@@ -142,16 +142,19 @@ chmod +x "$HOME/.local/bin/$name"''')
         self.assertEqual(result.stdout.strip(), f"computer nvim-tom {config}/tom/zellij")
         self.assertNotRegex(self.log.read_text(), r"(?m)^(sudo|apt|apt-get|systemctl|tailscale|im-config|pipx) ")
 
-    def test_download_entry_and_interactive_user(self):
-        command = "bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubuntu/install.sh)"
+    def download(self, answer, *flags):
+        command = 'bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubuntu/install.sh) "$@"'
         master, slave = pty.openpty()
         with os.fdopen(master, "wb", buffering=0) as keyboard, os.fdopen(slave, "rb") as tty:
-            keyboard.write(b"9\n3\n")
-            result = subprocess.run(["bash", "-c", command], cwd=self.root, env=self.env,
-                                    stdin=tty, text=True, capture_output=True, timeout=30)
+            keyboard.write(answer.encode() + b"\n")
+            return subprocess.run(["bash", "-c", command, "bash", *flags], cwd=self.root, env=self.env,
+                                  stdin=tty, capture_output=True, text=True, timeout=40)
+
+    def test_download_entry_and_interactive_user(self):
+        result = self.download("9\n3")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Enter 1, 2 or 3", result.stderr)
-        self.assertIn("Ubuntu / New user", result.stdout)
+        self.assertIn("請輸入 1、2、3 或 4", result.stderr)
+        self.assertIn("Ubuntu / 新帳戶", result.stdout)
         self.assertNotIn("\033[", result.stdout)
         self.assertIn("leimouhong/dotfiles.git", self.log.read_text())
         self.assertNotIn("Tailscale", result.stdout + result.stderr)
@@ -161,7 +164,7 @@ chmod +x "$HOME/.local/bin/$name"''')
         self.env["TEST_AGY"] = "html"
         result = self.install("--user", ok=False)
         self.assertIn("Antigravity CLI", result.stderr)
-        self.assertIn("Some tools need a retry", result.stderr)
+        self.assertIn("部分工具需重試", result.stderr)
         self.assertIn("bash <(curl -fsSL https://antigravity.google/cli/install.sh)", result.stderr)
         self.assertFalse((self.account / ".local/bin/agy").exists())
         self.assertTrue((self.account / ".config/tom/bashrc").exists())
@@ -173,19 +176,24 @@ chmod +x "$HOME/.local/bin/$name"''')
         def render(**env):
             master, slave = pty.openpty()
             with os.fdopen(master, "rb") as terminal, os.fdopen(slave, "wb") as output:
-                subprocess.run(["bash", str(self.script), "--help"], env=dict(self.env, TERM="xterm", **env),
-                               stdout=output, stderr=subprocess.PIPE, check=True, timeout=10)
+                # Render just the menu in the PTY. Full UTF-8 help exceeds the macOS PTY buffer.
+                subprocess.run(["bash", "-c", 'source "$1"; show_profiles', "bash", str(self.script)],
+                               env=dict(self.env, TERM="xterm", **env), stdout=output,
+                               stderr=subprocess.PIPE, check=True, timeout=10)
                 return os.read(terminal.fileno(), 4096).decode()
 
         self.assertIn("\033[1;36m", render(COLUMNS="80"))
         compact = render(COLUMNS="38", NO_COLOR="1")
         self.assertNotIn("\033[", compact)
-        self.assertIn("1) Computer   sudo required", compact)
-        self.assertIn("2) Robot      sudo required", compact)
-        self.assertIn("3) New user   no sudo", compact)
+        self.assertIn("1) 電腦        需 sudo", compact)
+        self.assertIn("2) 機器人      需 sudo", compact)
+        self.assertIn("3) 新帳戶      免 sudo", compact)
+        self.assertIn("4) 檢查與補裝  檢查免 sudo", compact)
         rows = [line for line in self.install("--help").stdout.splitlines() if ") " in line and "--" in line]
-        self.assertEqual(len(rows), 3)
-        for columns in (("--", "--", "--"), ("System", "System", "User only"), ("sudo required", "sudo required", "no sudo")):
+        self.assertEqual(len(rows), 4)
+        for columns in (("--computer", "--robot", "--user", "--check"),
+                        ("系統", "系統", "僅個人", "先檢查"),
+                        ("需 sudo", "需 sudo", "免 sudo", "檢查免 sudo")):
             widths = [sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1
                           for ch in line[:line.index(column)]) for line, column in zip(rows, columns)]
             self.assertEqual(len(set(widths)), 1, widths)
@@ -199,12 +207,26 @@ chmod +x "$HOME/.local/bin/$name"''')
         self.log.write_text("")
 
     def check_download(self, answer, *flags):
-        command = 'bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubuntu/install.sh) --check "$@"'
-        master, slave = pty.openpty()
-        with os.fdopen(master, "wb", buffering=0) as keyboard, os.fdopen(slave, "rb") as tty:
-            keyboard.write(answer.encode() + b"\n")
-            return subprocess.run(["bash", "-c", command, "bash", *flags], cwd=self.root, env=self.env,
-                                  stdin=tty, capture_output=True, text=True, timeout=40)
+        return self.download(answer, "--check", *flags)
+
+    def test_check_menu_aliases_default_to_user_without_a_device_profile(self):
+        for choice in ("4", "check", "--check"):
+            with self.subTest(choice=choice):
+                result = self.download(choice + "\n")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("4) 檢查與補裝", result.stdout)
+                self.assertIn("目前帳戶 (--user)", result.stdout)
+                self.assertIn("未作任何變更", result.stdout)
+                self.assertEqual(result.stderr.count("[y/N]"), 1)
+                self.assertNotIn("sudo", result.stderr)
+                self.assertEqual(list(self.account.iterdir()), [])
+        self.assertNotRegex(self.log.read_text(), r"(?m)^(sudo|dpkg|apt|systemctl|tailscale|git|npm)")
+
+    def test_menu_enter_keeps_computer_default(self):
+        # The sudo stub blocks the first APT operation.
+        result = self.download("")
+        self.assertIn("Ubuntu / 電腦  (--computer)", result.stdout)
+        self.assertIn("sudo env LC_ALL=C apt-get", self.log.read_text())
 
     def test_check_robot_repairs_only_missing_agy_after_confirmation(self):
         self.checked_account()
@@ -213,19 +235,23 @@ chmod +x "$HOME/.local/bin/$name"''')
         agy = self.account / ".local/bin/agy"
         agy.unlink()
         before = {p: p.read_bytes() for p in self.account.rglob("*") if p.is_file()}
-        result = self.check_download("")
+        result = self.download("4\n")
+        self.assertIn("選擇模式", result.stderr)
+        self.assertIn("補裝缺少的個人工具？", result.stderr)
+        direct = self.check_download("")
+        self.assertEqual(result.stdout.split("Ubuntu 檢查", 1)[1], direct.stdout.split("Ubuntu 檢查", 1)[1])
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("Robot (--robot)", result.stdout)
-        self.assertIn("User tools       Missing agy", result.stdout)
-        self.assertIn("No changes made", result.stdout)
+        self.assertIn("機器人 (--robot)", result.stdout)
+        self.assertIn("個人工具    缺少 agy", result.stdout)
+        self.assertIn("未作任何變更", result.stdout)
         self.assertNotRegex(result.stdout, "RustDesk|Fcitx5|keyd|libopencv|ros-humble")
         self.assertFalse(agy.exists())
         self.assertNotIn("antigravity.google", self.log.read_text())
-        result = self.check_download("y")
+        result = self.download("4\ny")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stderr.count("[y/N]"), 1)
         self.assertNotIn("sudo", result.stderr)
-        self.assertIn("Checking again", result.stdout)
+        self.assertIn("重新檢查", result.stdout)
         self.assertTrue(agy.is_file())
         self.assertEqual(before, {p: p.read_bytes() for p in self.account.rglob("*") if p.is_file() and p != agy})
         self.assertEqual(self.log.read_text().count("antigravity.google/cli/install.sh"), 1)
@@ -238,8 +264,8 @@ chmod +x "$HOME/.local/bin/$name"''')
         (self.tools / "tom").unlink()
         (self.account / ".local/bin/agy").unlink()
         result = self.install("--check", ok=False, input="y\n")
-        self.assertIn("No saved device type", result.stdout)
-        self.assertIn("Shared tools     Missing", result.stdout)
+        self.assertIn("未記錄設備類型", result.stdout)
+        self.assertIn("共用工具    缺少", result.stdout)
         self.assertNotIn("[y/N]", result.stderr)
         self.assertFalse((self.account / ".local/bin/agy").exists())
         result = self.check_download("y", "--user")
@@ -251,13 +277,13 @@ chmod +x "$HOME/.local/bin/$name"''')
         self.checked_account()
         for cmd in ("code", "rustdesk", "keyd"):
             self.stub(cmd, "exit 0")
-        self.stub("systemctl", 'echo disabled; exit 1')
+        self.stub("systemctl", 'if [[ $1 == is-active ]]; then echo inactive; else echo disabled; fi; exit 1')
         plugin = self.account / ".config/tom/zellij/plugins/zellij-autolock-0.3.0.wasm"
         plugin.write_bytes(b"<html>")
         result = self.check_download("y", "--computer")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("rustdesk disabled", result.stdout)
-        self.assertIn("keyd disabled", result.stdout)
+        self.assertIn("rustdesk 未啟動，未設開機自啟", result.stdout)
+        self.assertIn("keyd 未啟動，未設開機自啟", result.stdout)
         self.assertIn("zellij-autolock.wasm", result.stdout)
         self.assertEqual(plugin.read_bytes(), b"<html>")
         self.assertNotIn("[y/N]", result.stderr)
@@ -275,7 +301,7 @@ case "$*" in
 esac""")
         result = self.check_download("y", "--robot")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("requires sudo", result.stderr)
+        self.assertIn("需 sudo", result.stderr)
         self.assertEqual(result.stderr.count("[y/N]"), 1)
         calls = self.log.read_text()
         self.assertEqual(calls.count("sudo env LC_ALL=C apt-get"), 2)
@@ -315,7 +341,7 @@ esac""")
     def test_missing_shared_tool_fails_before_install(self):
         (self.tools / "tom").unlink()
         result = self.install("--user", ok=False)
-        self.assertIn("Missing shared tools", result.stderr)
+        self.assertIn("缺少共用工具", result.stderr)
         self.assertNotIn("sudo ", self.log.read_text())
         self.assertEqual(list(self.account.iterdir()), [])
 
@@ -326,10 +352,10 @@ esac""")
         external.write_text("keep\n")
         link = self.account / ".bashrc"
         link.symlink_to(external)
-        self.assertIn("requires a path inside your home", self.install("--user", ok=False).stderr)
+        self.assertIn("路徑必須位於目前帳戶的家目錄內", self.install("--user", ok=False).stderr)
         link.unlink()
         self.env["XDG_CONFIG_HOME"] = str(shared)
-        self.assertIn("requires a path inside your home", self.install("--user", ok=False).stderr)
+        self.assertIn("路徑必須位於目前帳戶的家目錄內", self.install("--user", ok=False).stderr)
         self.assertEqual(external.read_text(), "keep\n")
         self.assertEqual(list(shared.iterdir()), [external])
 
@@ -362,7 +388,7 @@ esac""")
 
     def test_profiles_are_exclusive_and_full_modes_enter_system_setup(self):
         for flag in ("--computer", "--robot"):
-            self.assertIn("Choose only one", self.install("--user", flag, ok=False).stderr)
+            self.assertIn("請只選擇一種", self.install("--user", flag, ok=False).stderr)
             self.install(flag, ok=False)
         self.assertEqual(self.log.read_text().count("sudo env LC_ALL=C apt-get -o DPkg::Lock::Timeout=0 update -qq"), 2)
 
@@ -428,7 +454,7 @@ echo "APT success"''')
             self.assertIn("2807 (packagekitd)", result.stdout)
             self.assertIn("15 / 300", result.stdout)
             self.assertIn("APT success", result.stdout)
-            self.assertIn("APT lock released", result.stdout)
+            self.assertIn("APT 已解除鎖定", result.stdout)
             self.assertEqual(self.log.read_text().count("sleep 5\n"), 4)
             self.assertEqual(result.stderr, "")
 
@@ -436,7 +462,7 @@ echo "APT success"''')
         lock = "E: Could not get lock /var/lib/apt/lists/lock - open (11: Resource temporarily unavailable)"
         result = self.run_apt(lock, "update", failures=99)
         self.assertEqual(result.returncode, 100)
-        self.assertIn("300 seconds", result.stderr)
+        self.assertIn("300 秒", result.stderr)
         self.assertIn(lock, result.stderr)
         self.assertEqual(self.log.read_text().count("sleep 5\n"), 60)
         for status, error in [(100, "E: Failed to fetch URL"),

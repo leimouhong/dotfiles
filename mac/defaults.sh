@@ -7,7 +7,7 @@ current() {
   local domain=$1 key=$2 value
   if value=$(defaults read "$domain" "$key" 2>/dev/null); then
     [[ $(defaults read-type "$domain" "$key") == *boolean* && $value =~ ^[01]$ ]] || {
-      echo "[ERROR]  Expected a Boolean value for $domain $key" >&2; return 1;
+      echo "[ERROR]  $domain $key 的現有值並非布林值。" >&2; return 1;
     }
     printf '%s\n' "$value"
   else
@@ -28,7 +28,7 @@ case ${1:---check} in
         state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-backups"
         (umask 077; mkdir -p "$state")
         backup=$(mktemp "$state/defaults-XXXXXX")
-        echo "[INFO]   Restore file saved at $backup"
+        echo "[INFO]   還原檔已儲存至 $backup"
       fi
       printf '%s\t%s\t%s\n' "$domain" "$key" "$old" >> "$backup"
       defaults write "$domain" "$key" -bool true
@@ -47,5 +47,5 @@ case ${1:---check} in
         *) exit 2 ;;
       esac
     done < "$2" ;;
-  *) echo 'defaults.sh [--check | --apply | --restore backup-file]' >&2; exit 2 ;;
+  *) echo 'defaults.sh [--check | --apply | --restore 備份檔]' >&2; exit 2 ;;
 esac

@@ -24,15 +24,16 @@ message() {
 
 usage() {
   highlight INFO 'dotfiles / macOS'
-  printf '\n\nbash mac/install.sh [options]\n\n'
-  option 'Default'       'Install packages, developer tools and personal settings'
-  option '--check'       'Check setup and ask before installing missing tools'
-  option '--preview'     'Preview changes'
-  option '--config-only' 'Validate, back up and apply personal settings'
-  option '--zellij-only' 'Install and configure Zellij'
-  printf '\nFull install options\n'
-  option '--defaults'    'Apply Finder and Dock preferences'
-  option '--tailscale'   'Enable Tailscale and ask about the Hetzner exit node'
+  printf '\n\nbash mac/install.sh [選項]\n\n'
+  highlight INFO '預設'
+  printf '             安裝套件、開發工具及個人配置\n'
+  option '--check'       '檢查工具、配置及服務，確認後才補裝'
+  option '--preview'     '預覽配置變更'
+  option '--config-only' '驗證、備份及套用個人配置'
+  option '--zellij-only' '安裝及設定 Zellij'
+  printf '\n完整安裝可加上\n'
+  option '--defaults'    '套用 Finder 和 Dock 偏好'
+  option '--tailscale'   '直接啟用 Tailscale，再詢問是否使用 Hetzner 出口節點'
 }
 
 option() {
@@ -62,7 +63,7 @@ for arg in "$@"; do
     *) usage >&2; exit 2 ;;
   esac
 done
-[[ $(uname -s) == Darwin ]] || { message ERROR 'This installer requires macOS.' >&2; exit 1; }
+[[ $(uname -s) == Darwin ]] || { message ERROR '此安裝腳本僅適用於 macOS。' >&2; exit 1; }
 if [[ $mode != full && ($defaults == yes || $network == yes) ]]; then usage >&2; exit 2; fi
 
 export PATH="$HOME/.local/bin:$PATH"
@@ -125,9 +126,9 @@ mac_inventory() {
   done
   missing+=(${extras[@]+"${extras[@]}"})
   if (( ${#missing[@]} )); then
-    message WARN "Tools            Missing ${missing[*]}"
+    message WARN "開發工具    缺少 ${missing[*]}"
   else
-    message OK "Tools            Homebrew, apps, CLI tools and Neovim providers"
+    message OK "開發工具    Homebrew、應用程式、命令列工具、Neovim 支援"
   fi
 
   config=${XDG_CONFIG_HOME:-$HOME/.config}
@@ -148,16 +149,16 @@ mac_inventory() {
     files+=(zellij/config.kdl)
   fi
   if (( ${#files[@]} )); then
-    message WARN "Config           Missing or invalid ${files[*]}"
-    message INFO "Review with chezmoi diff. No settings will be applied."
+    message WARN "配置檔案    缺少或無效 ${files[*]}"
+    message INFO "可用 chezmoi diff 查看差異，本次不套用設定。"
     issues=1
   else
-    message OK "Config           Shell, Git, Ghostty, Zellij, Neovim, Codex and Claude"
+    message OK "配置檔案    Shell、Git、Ghostty、Zellij、Neovim、Codex、Claude"
   fi
   if pgrep -x tailscaled >/dev/null || pgrep -i 'io[.]tailscale|^Tailscale$' >/dev/null; then
-    message INFO "Tailscale        Running (optional)"
+    message INFO "Tailscale   運行中（選用）"
   else
-    message INFO "Tailscale        Not running (optional)"
+    message INFO "Tailscale   未啟動（選用）"
   fi
 }
 
@@ -167,11 +168,11 @@ mac_check() (
   for dir in "$HOME"/.nvm/versions/node/*/bin; do
     if [[ -x $dir/node ]]; then PATH="$PATH:$dir"; fi
   done
-  message INFO "macOS / Check    Current account"
+  message INFO "macOS 檢查  目前帳戶"
   mac_inventory
   if (( ${#missing[@]} )); then
-    if ! confirm 'Install missing tools only?'; then
-      message INFO "No changes made."
+    if ! confirm '補裝缺少的工具？'; then
+      message INFO "未作任何變更。"
       return 1
     fi
     if ! command -v brew >/dev/null; then install_homebrew; fi
@@ -190,7 +191,7 @@ mac_check() (
         UV_TOOL_BIN_DIR="$HOME/.local/bin" uv tool install --managed-python --python 3.12 'pynvim>=0.6.0'
       fi
     fi
-    message INFO "Checking again"
+    message INFO "重新檢查"
     mac_inventory
   fi
   (( ${#missing[@]} == 0 && issues == 0 ))
@@ -218,18 +219,18 @@ if [[ ! -f "$script_dir/../.chezmoiroot" || ! -f "$script_dir/Brewfile" ]]; then
   remote=$(git -C "$source_dir" config --get remote.origin.url)
   case "${remote%.git}" in
     https://github.com/leimouhong/dotfiles|git@github.com:leimouhong/dotfiles) ;;
-    *) message ERROR "Another repository already uses $source_dir." >&2; exit 1 ;;
+    *) message ERROR "$source_dir 已由其他倉庫使用。" >&2; exit 1 ;;
   esac
   if [[ $fresh == no ]]; then
     if [[ $(git -C "$source_dir" branch --show-current) != main ||
           -n $(git -C "$source_dir" status --porcelain) ]]; then
-      message ERROR "Local changes or a different branch detected. Run mac/install.sh from $source_dir." >&2
+      message ERROR "工作目錄有本機變更或使用其他分支，請從 $source_dir 執行 mac/install.sh。" >&2
       exit 1
     fi
     git -C "$source_dir" pull --ff-only origin main
   fi
   [[ -f "$source_dir/.chezmoiroot" && -f "$source_dir/mac/Brewfile" ]] || {
-    message ERROR 'Review and update this checkout to the chezmoi version first.' >&2; exit 1;
+    message ERROR '請先檢查現有倉庫並更新至支援 chezmoi 的版本。' >&2; exit 1;
   }
   exec bash "$source_dir/mac/install.sh" "$@"
 fi
@@ -239,13 +240,13 @@ repo=$(cd "$script_dir/.." && pwd -P)
 if [[ ${XDG_CONFIG_HOME:-$HOME/.config} != "$HOME/.config" ||
       ${ZDOTDIR:-$HOME} != "$HOME" || ${CODEX_HOME:-$HOME/.codex} != "$HOME/.codex" ||
       ${CLAUDE_CONFIG_DIR:-$HOME/.claude} != "$HOME/.claude" ]]; then
-  message ERROR 'Custom config paths detected. Check targets with chezmoi managed before applying.' >&2; exit 1
+  message ERROR '偵測到自訂配置路徑，請先用 chezmoi managed 核對目標再套用。' >&2; exit 1
 fi
 config=$(chezmoi execute-template '{{ .chezmoi.configFile }}')
 if [[ -f $config || -L $config ]]; then
   current=$(chezmoi execute-template '{{ .chezmoi.workingTree }}')
   [[ -d $current && $(cd "$current" && pwd -P) == "$repo" ]] || {
-    message ERROR "Another chezmoi source is active at ${current}. Settings unchanged." >&2; exit 1;
+    message ERROR "已有其他 chezmoi 來源 ${current}，保留現有設定。" >&2; exit 1;
   }
 else
   chezmoi --source "$repo" init
@@ -254,7 +255,7 @@ fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 if [[ $mode == full ]]; then
-  message INFO "Installing packages from mac/Brewfile"
+  message INFO "依 mac/Brewfile 安裝套件"
   brew bundle install --no-upgrade --file "$script_dir/Brewfile"
   prepare_node
   if ! npm list --global neovim --depth=0 >/dev/null 2>&1; then npm install -g neovim; fi
@@ -270,7 +271,7 @@ if [[ $mode == full ]]; then
   fi
   pynvim-python -c 'import pynvim'
 elif [[ $mode == zellij-only ]]; then
-  message INFO "Setting up Zellij"
+  message INFO "設定 Zellij"
   if [[ ${ZELLIJ_REINSTALL:-0} == 1 ]] && brew list --formula zellij >/dev/null 2>&1; then
     brew reinstall zellij
   elif ! command -v zellij >/dev/null; then
@@ -287,16 +288,16 @@ while IFS= read -r name; do
   target="$HOME/$name"
   parent=$target
   while [[ $parent != "$HOME" ]]; do
-    if [[ -L $parent ]]; then message ERROR "Check this symlink before continuing. Kept $parent" >&2; exit 1; fi
+    if [[ -L $parent ]]; then message ERROR "已保留符號連結，請先檢查 $parent" >&2; exit 1; fi
     parent=$(dirname -- "$parent")
   done
-  [[ ! -e $target || -f $target ]] || { message ERROR "Expected a regular file at $target" >&2; exit 1; }
+  [[ ! -e $target || -f $target ]] || { message ERROR "目標不是一般檔案，請檢查 $target" >&2; exit 1; }
   targets+=("$target")
 done < "$stage/files"
-[[ ${#targets[@]} -gt 0 ]] || { message ERROR 'No managed macOS settings found.' >&2; exit 1; }
+[[ ${#targets[@]} -gt 0 ]] || { message ERROR '找不到由 chezmoi 管理的 macOS 設定。' >&2; exit 1; }
 
 # 一次渲染、驗證全部預定變更，避免網路錯誤或無效外掛造成部分套用。
-message INFO "Checking managed files with chezmoi"
+message INFO "使用 chezmoi 檢查配置檔案"
 chezmoi status "${targets[@]}" > "$stage/status"
 cat "$stage/status"
 chezmoi cat "$HOME/.config/zellij/plugins/zellij-autolock-0.3.0.wasm" > "$stage/plugin.wasm"
@@ -306,7 +307,7 @@ if command -v zellij >/dev/null; then
   version=$(zellij --version)
   if [[ ! $version =~ ^zellij[[:space:]]+([0-9]+)\.([0-9]+) ]] ||
      (( BASH_REMATCH[1] == 0 && BASH_REMATCH[2] < 45 )); then
-    message ERROR 'autolock 0.3.0 requires Zellij >= 0.45. Upgrade Zellij first.' >&2; exit 1
+    message ERROR 'autolock 0.3.0 需要 Zellij >= 0.45，請先更新 Zellij。' >&2; exit 1
   fi
   zellij --config "$stage/config.kdl" setup --check >/dev/null
 fi
@@ -324,19 +325,19 @@ if [[ $mode != zellij-only ]] && excludes=$(git config --global --includes --pat
         $(git config --file "$gitconfig" --path --get-all core.excludesFile) == "$legacy" &&
         $(cat "$legacy") == .DS_Store ]]; then
     switch_ignore=yes
-    message INFO 'Git will switch to ~/.config/git/ignore after backup. Removing ~/.gitignore_global requires verification.'
+    message INFO '備份後將改用 ~/.config/git/ignore，驗證通過後才移除 ~/.gitignore_global。'
   elif [[ $excludes != "$HOME/.config/git/ignore" ]]; then
-    message INFO 'Keeping custom core.excludesFile. Check the active Git ignore rules.'
+    message INFO '保留自訂 core.excludesFile，請核對 Git 實際使用的忽略規則。'
   fi
 fi
-if [[ $mode == preview ]]; then message OK "Preview complete. No files applied."; exit 0; fi
+if [[ $mode == preview ]]; then message OK "預覽完成，未套用任何檔案。"; exit 0; fi
 
 if [[ -s "$stage/status" || $switch_ignore == yes ]]; then
   if [[ ! -t 0 ]]; then
     while IFS= read -r line; do
       name=${line:3}
       if [[ -e "$HOME/$name" ]]; then
-        message WARN "Kept ${name}. Review and apply in an interactive terminal." >&2
+        message WARN "已保留 ${name}，請在互動終端核對後再套用。" >&2
         exit 1
       fi
     done < "$stage/status"
@@ -345,7 +346,7 @@ if [[ -s "$stage/status" || $switch_ignore == yes ]]; then
   (umask 077; mkdir -p "$state")
   backup=$(mktemp -d "$state/apply-$(date +%Y%m%d-%H%M%S)-XXXXXX")
   touch "$backup/.pending"
-  message INFO "Saving backup to $backup"
+  message INFO "套用前備份至 $backup"
   if [[ $switch_ignore == yes ]]; then
     mkdir -p "$backup/files"
     cp -p "$gitconfig" "$legacy" "$backup/files/"
@@ -386,21 +387,21 @@ if [[ -s "$stage/status" || $switch_ignore == yes ]]; then
          git -C "$stage/git-check" check-ignore -q --no-index .claude/settings.local.json &&
          [[ -f $legacy && ! -L $legacy ]] && cmp -s "$legacy" "$backup/files/.gitignore_global"; then
         rm -- "$legacy"
-        message OK 'Git now uses ~/.config/git/ignore. Removed the old file.'
+        message OK 'Git 已改用 ~/.config/git/ignore，舊檔已移除。'
       else
         git config --file "$gitconfig" core.excludesFile "$legacy"
-        message ERROR 'Git verification failed. Restored the original ignore settings.' >&2
+        message ERROR 'Git 驗證失敗，已恢復原有的忽略規則設定。' >&2
         exit 1
       fi
     else
-      message WARN 'Git settings changed or verification failed. Keeping the original core.excludesFile.' >&2
+      message WARN 'Git 設定有變動或驗證失敗，保留原有 core.excludesFile。' >&2
     fi
   fi
   # 只標記已完成套用的備份，清理時保留中斷或無法辨識的目錄。
   mv "$backup/.pending" "$backup/.dotfiles-apply"
 fi
 if [[ $defaults == yes ]]; then bash "$script_dir/defaults.sh" --apply; fi
-if [[ $mode == full ]] && { [[ $network == yes ]] || confirm 'Install and enable Tailscale?'; }; then
+if [[ $mode == full ]] && { [[ $network == yes ]] || confirm '安裝並啟用 Tailscale？'; }; then
   app=/Applications/Tailscale.app
   if [[ ! -d $app && -d "$HOME/Applications/Tailscale.app" ]]; then app="$HOME/Applications/Tailscale.app"; fi
   if [[ ! -d $app ]] && brew list --formula tailscale >/dev/null 2>&1; then
@@ -412,9 +413,9 @@ if [[ $mode == full ]] && { [[ $network == yes ]] || confirm 'Install and enable
     client=(env TAILSCALE_BE_CLI=1 "$app/Contents/MacOS/Tailscale")
   fi
   "${client[@]}" up
-  if confirm 'Use Hetzner as the exit node?' 'Hetzner (100.78.131.72) enables LAN access. Enter keeps the current exit node.'; then
+  if confirm '使用 Hetzner 作為出口節點？' '選用 Hetzner（100.78.131.72）會同時允許存取本地 LAN。按 Enter 保留目前出口。'; then
     "${client[@]}" set --exit-node=100.78.131.72 --exit-node-allow-lan-access=true
-    message OK 'Hetzner exit node enabled with LAN access.'
+    message OK '已使用 Hetzner 出口節點，並允許存取本地 LAN。'
   fi
 fi
-message OK "macOS / $mode  Setup complete."
+message OK "macOS 設定完成。"
