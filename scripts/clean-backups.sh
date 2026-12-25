@@ -4,9 +4,17 @@ set -euo pipefail
 
 CLEANUP_DRY_RUN=0
 CLEANUP_COUNT=0
+CLEANUP_USER_ONLY=0
 
 remove_backup() {
   local backup="$1" flags="$2"
+
+  if [[ "$CLEANUP_USER_ONLY" == 1 ]]; then
+    # 父目錄可能經由 XDG 或符號連結指向其他帳戶的檔案。
+    local parent
+    parent=$(cd -P -- "$(dirname -- "$backup")" && pwd -P)
+    [[ "$parent/" == "$CLEANUP_HOME/"* ]] || return 0
+  fi
 
   if [[ "$CLEANUP_DRY_RUN" == 1 ]]; then
     printf '   [預覽] %s\n' "$backup"
@@ -95,15 +103,17 @@ cleanup_personal_backups() {
 main() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --user) CLEANUP_USER_ONLY=1 ;;
       --dry-run) CLEANUP_DRY_RUN=1 ;;
       -h|--help)
         cat <<'EOF'
-用法：bash scripts/clean-backups.sh [--dry-run]
+用法：bash scripts/clean-backups.sh [--user] [--dry-run]
 
 自動刪除 Mac、Ubuntu、Robot、Codex、zellij 與 LazyVim 安裝腳本產生的設定備份。
 包括 tom 個人設定與 Fcitx5 輸入法選擇的備份。
 不刪除目前設定、歷史記錄、登入資料、Tailscale 狀態或 /opt/neovim 執行檔。
 Codex 備份目錄使用 CODEX_HOME，未設定時使用 ~/.codex。
+  --user     只處理個人備份，略過共用的 keyd 和 tinyproxy
   --dry-run  只列出符合條件的備份，不刪除
   -h, --help 顯示說明
 EOF
@@ -115,6 +125,7 @@ EOF
   done
 
   echo "==> 檢查安裝腳本產生的備份"
+  CLEANUP_HOME=$(cd -P -- "$HOME" && pwd -P)
   cleanup_file_backups "$HOME/.zshrc"
   cleanup_file_backups "$HOME/.zprofile"
   cleanup_file_backups "$HOME/.bashrc" '^[0-9]{8}_[0-9]{6}(\.[[:alnum:]]{6})?$'
@@ -123,8 +134,10 @@ EOF
   if [[ ${XDG_CONFIG_HOME:-$HOME/.config} != "$HOME/.config" ]]; then
     cleanup_personal_backups "$HOME/.config"
   fi
-  cleanup_file_backups /etc/keyd/default.conf '^[0-9]{8}_[0-9]{6}(\.[[:alnum:]]{6})?$'
-  cleanup_tinyproxy_backups
+  if [[ "$CLEANUP_USER_ONLY" == 0 ]]; then
+    cleanup_file_backups /etc/keyd/default.conf '^[0-9]{8}_[0-9]{6}(\.[[:alnum:]]{6})?$'
+    cleanup_tinyproxy_backups
+  fi
   cleanup_config_directory_backups "${CODEX_HOME:-$HOME/.codex}" config.toml
 
   if [[ "$CLEANUP_COUNT" == 0 ]]; then

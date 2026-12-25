@@ -8,11 +8,12 @@
 
 ```bash
 bash mac/install.sh                 # macOS
-bash ubuntu/install.sh --computer   # Ubuntu 電腦
-bash ubuntu/install.sh --robot      # Ubuntu 機器人
+bash ubuntu/install.sh --computer   # 新電腦，系統及目前帳戶
+bash ubuntu/install.sh --robot      # 新機器人，系統及目前帳戶
+bash ubuntu/install.sh --user       # 已配置的電腦，只安裝目前帳戶，免 sudo
 ```
 
-Ubuntu 電腦與機器人支援 22.04、24.04、26.04 LTS（amd64／arm64）。省略參數會詢問安裝模式。安裝時需要網路及 `sudo`。
+支援 Ubuntu 22.04、24.04、26.04 LTS（amd64／arm64）。三種模式都需要網路，只有完整安裝需要 `sudo`。省略參數時可互動選擇，按 Enter 預設選電腦。
 
 也可直接執行 GitHub `main` 上的版本：
 
@@ -20,30 +21,50 @@ Ubuntu 電腦與機器人支援 22.04、24.04、26.04 LTS（amd64／arm64）。�
 # macOS
 bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/mac/install.sh)
 
-# Ubuntu：互動選擇電腦或機器人
+# Ubuntu，互動選擇安裝模式
 bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubuntu/install.sh)
+
+# Ubuntu，登入新帳戶後執行
+bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubuntu/install.sh) --user
 ```
 
-| Ubuntu 安裝內容 | 電腦 | 機器人 |
+**新增帳戶**　電腦已做過完整安裝時，登入新帳戶執行 `--user`，完成後輸入 `tom`。安裝器沿用共用的 `/usr/local/bin/tom`、fzf、eza、Neovim 和 Zellij 等工具，缺少必要工具時會列出清單並停止。個人設定和工具目錄須位於該帳戶的家目錄內。
+
+`--user` 會設定 Bash、ble.sh、zoxide、LazyVim、Zellij、nvm、uv Python 3.12、Neovim providers 和下表的三個 AI 工具。npm 套件安裝在 `~/.local`。各帳戶自行登入，沿用系統現有的桌面、服務與網路設定。
+
+Ubuntu 選單會隨終端寬度調整。要用純文字顯示，可執行 `NO_COLOR=1 bash ubuntu/install.sh`。
+
+| Ubuntu 完整安裝內容 | 電腦 | 機器人 |
 | --- | --- | --- |
-| tom、ble.sh、fzf、eza、zoxide、Zellij、Codex CLI、Claude Code、LazyVim | ✓ | ✓ |
+| tom、ble.sh、fzf、eza、zoxide、Zellij、LazyVim | ✓ | ✓ |
+| Codex CLI、Claude Code、Antigravity CLI（`agy`） | ✓ | ✓ |
 | Git／C/C++ 工具、nvm、uv Python 3.12／Neovim provider | ✓ | ✓ |
 | 系統 Python／OpenCV 開發套件、VS Code、Fcitx5 拼音 | ✓ | 不安裝 |
 | RustDesk | 安裝、背景執行並開機自啟 | 不安裝 |
 | ROS 2 Humble | 僅 22.04 | 不安裝／不自動載入 |
 | keyd | 安裝、套用映射並開機自啟 | 不安裝 |
 
-機器人保留系統 Python、ROS 及廠商設定，個人工具使用 uv 的獨立環境。Ubuntu 的 Claude Code 由 npm 安裝，安裝失敗時會繼續其餘步驟，最後顯示重試指令。
+機器人保留系統 Python、ROS 及廠商設定，個人工具使用 uv 的獨立環境。Ubuntu 以 npm 安裝 Claude Code，並用 Google 官方安裝器驗證及部署 `agy` 到 `~/.local/bin`。兩者安裝失敗時會顯示重試提示並傳回非零狀態。
+
+**已安裝過的帳戶**　原有環境能正常使用就不用重跑安裝器。只缺 `agy` 時，依平台選一條指令，完成後用 `agy --version` 驗證。直接使用 Google 安裝器可能會調整個人 Shell 的 PATH。
+
+```bash
+# Ubuntu
+bash <(curl -fsSL https://antigravity.google/cli/install.sh)
+
+# macOS
+brew install --cask antigravity-cli
+```
 
 ## Mac 配置與更新
 
-新 Mac 執行上方的一鍵指令。安裝器會準備 Homebrew、chezmoi、Brewfile 軟件、nvm、uv Python 3.12 和 Neovim providers，並沿用已有的 Python 選擇。完整安裝最後可選擇是否啟用 Tailscale。Codex 及 Claude Code 在每台 Mac 各自登入。
+新 Mac 執行上方的一鍵指令。安裝器會準備 Homebrew、chezmoi、Brewfile 軟件、nvm、uv Python 3.12 和 Neovim providers，並沿用已有的 Python 選擇。完整安裝最後可選擇是否啟用 Tailscale。Codex、Claude Code 和 Antigravity CLI 在每台 Mac 各自登入。
 
 | 配置 | 共用內容 | 每台 Mac 自行保存 |
 | --- | --- | --- |
 | Zsh、Starship、Ghostty | Shell、提示符、字體及快捷鍵 | 主機與角色的 Zsh 補充檔 |
 | Zellij、Neovim | 快捷鍵、autolock、LazyVim 插件與補全，首次安裝的版本鎖 | 工作階段、快取、後續插件鎖定及其他自訂 Lua 檔 |
-| Git | XDG Git 設定中的 delta 顯示偏好及 ignore | `~/.gitconfig` 的身分、簽署與憑證設定 |
+| Git | delta 顯示偏好及 Claude 本機設定檔的忽略規則 | 自訂忽略規則、`~/.gitconfig` 的身分、簽署與憑證設定 |
 | Codex、Claude Code | 首次建立 Codex 主題及 Claude 回覆偏好 | 已有設定、插件快捷鍵、權限、專案信任、登入與歷史 |
 
 `.chezmoiroot` 指向 `home/`。從 checkout 安裝會沿用這份 checkout；下載入口在新機 clone 到 `~/.local/share/chezmoi`，之後只快轉乾淨的 `main`。以下指令在 checkout 根目錄執行：
@@ -74,6 +95,7 @@ nvim      # 個人 LazyVim
 zellij    # 個人 Zellij
 codex     # 首次使用依提示登入
 claude    # Claude Code，首次使用依提示登入
+agy       # Google Antigravity CLI
 exit      # 返回原本 Shell
 ```
 
@@ -118,7 +140,7 @@ sudo systemctl enable --now rustdesk.service   # 啟動並恢復開機自啟
 
 Mac 完整安裝會詢問是否啟用 Tailscale，按 Enter 略過。啟用後會再詢問是否使用 Hetzner（`100.78.131.72`）作為出口節點。輸入 `y` 會同時允許存取本地 LAN，按 Enter 則保留目前的出口及 LAN 設定。`bash mac/install.sh --tailscale` 跳過第一問。非互動執行時，只有明確加上 `--tailscale` 才會啟用連線，並沿用目前出口。
 
-Ubuntu 安裝最後會詢問是否啟用 Tailscale，預設否；略過或非互動執行都保留現有設定。選擇啟用後，兩種模式都會啟動背景服務、設定開機自啟，並檢查服務狀態。
+Ubuntu 的 `--computer` 和 `--robot` 最後會詢問是否啟用 Tailscale，預設否。選擇啟用後，兩種模式都會啟動背景服務、設定開機自啟，並檢查服務狀態。`--user` 會略過這一步。
 
 - **電腦**：另外詢問是否選用 **`hetzner`（`100.78.131.72`）** 作為 exit node，預設否。選用時允許存取本地 LAN；不選則保留現有出口設定。
 - **機器人**：只作遠端連線，不提供出口節點選項。新裝及重跑都清除既有 exit node，設定 `--accept-dns=false`、`--accept-routes=false`，上網沿用原有網路出口與 DNS。保留登入身份及其他未指定的偏好，不使用 `proxy_on` 或 Mac 代理。
@@ -162,11 +184,11 @@ sudo tailscale set --exit-node=hetzner --exit-node-allow-lan-access=true
 ## 清理備份
 
 ```bash
-bash scripts/clean-backups.sh --dry-run   # 預覽
-bash scripts/clean-backups.sh             # 刪除符合規則的安裝備份
+bash scripts/clean-backups.sh --user --dry-run  # 預覽目前帳戶的備份
+bash scripts/clean-backups.sh --user            # 清理目前帳戶的備份
 ```
 
-只清理可辨識的安裝備份；保留目前配置、歷史紀錄、登入資料及 Tailscale 狀態。
+省略 `--user` 會一併檢查共用的 keyd 和 tinyproxy 備份。Mac 的 chezmoi 套用備份與系統偏好還原檔由各帳戶在 `~/.local/state/dotfiles-backups/` 自行管理。
 
 ## 安裝流程檢查
 
@@ -175,4 +197,4 @@ bash -n ubuntu/install.sh
 python3 -m unittest discover -s tests -v
 ```
 
-測試需安裝 chezmoi；Mac 測試另需 Zellij ≥ 0.45。Mac 使用臨時家目錄測試安裝、衝突、私有設定保留與重跑。Ubuntu 離線測試涵蓋 Tailscale 的模式選擇與失敗處理，以及 Zellij 外掛驗證、重跑和備份。桌面遠端連線、開機服務與機器人 ROS／DDS 需要實機驗證。
+測試需安裝 chezmoi，Mac 測試另需 Zellij ≥ 0.45。臨時家目錄測試涵蓋 Mac 安裝與衝突、Ubuntu 多帳戶隔離、Tailscale 模式選擇與失敗處理、Zellij 外掛驗證及備份。桌面遠端連線、開機服務與機器人 ROS／DDS 需要實機驗證。

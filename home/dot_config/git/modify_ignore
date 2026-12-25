@@ -1,0 +1,8 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $rule := "**/.claude/settings.local.json" -}}
+{{- $current := .chezmoi.stdin -}}
+{{- $current -}}
+{{- if not (has $rule (splitList "\n" $current)) -}}
+  {{- if and $current (not (hasSuffix "\n" $current)) }}{{ "\n" }}{{ end -}}
+  {{- $rule }}{{ "\n" -}}
+{{- end -}}

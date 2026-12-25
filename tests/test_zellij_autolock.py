@@ -22,13 +22,6 @@ DIGEST = hashlib.sha256(WASM).hexdigest()
 INSTALLERS = ("ubuntu", "zellij")
 
 
-def function(source, name, subshell=False):
-    opener, closer = ("(", ")") if subshell else ("{", "}")
-    start = source.index(f"{name}() {opener}\n")
-    end = source.index(f"\n{closer}\n", start) + 3
-    return source[start:end]
-
-
 class AutolockTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="dotfiles-autolock-")
@@ -68,9 +61,7 @@ done
 exit 91
 ''',
             "sudo": '''#!/bin/bash
-# Only the tom launcher install is allowed, redirected into the test home.
-[[ "$*" == "install -m 0755 "*" /usr/local/bin/tom" ]] || exit 92
-install -m 0755 "$4" "$HOME/.local/bin/tom"
+exit 92
 ''',
         }
         for name, body in mocks.items():
@@ -96,20 +87,14 @@ install -m 0755 "$4" "$HOME/.local/bin/tom"
         self.assertEqual(count, 1)
         env = dict(self.env, **overrides)
         env["XDG_CONFIG_HOME"] = str(Path(self.env["XDG_CONFIG_HOME"]) / mode)
+        script = self.checkout / mode / "install.sh"
+        script.write_text(source)
         if mode == "zellij":
-            script = self.checkout / "zellij/install.sh"
-            script.write_text(source)
             env["DOTFILES_ZELLIJ_CONFIG_DIR"] = str(self.config_dir(mode))
             command = ["bash", str(script)]
-            body = None
         else:
-            env["SCRIPT_DIR"] = str(self.checkout / mode)
-            name = "install_personal_environment"
-            body = ("set -euo pipefail\n" + function(source, "prepare_zellij_autolock")
-                    + function(source, name, subshell=True)
-                    + "\ninstall_tom_autostart_switch() { :; }\n" + name + "\n")
-            command = ["bash"]
-        return subprocess.run(command, input=body, env=env, text=True,
+            command = ["bash", "-c", 'source "$1"; install_personal_environment', "bash", str(script)]
+        return subprocess.run(command, stdin=subprocess.DEVNULL, env=env, text=True,
                               capture_output=True, timeout=15)
 
     def seed(self, mode, content=b"<html>old broken plugin</html>"):

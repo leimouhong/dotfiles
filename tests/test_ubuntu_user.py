@@ -1,0 +1,264 @@
+"""Run the Ubuntu installer with disposable accounts and offline package fixtures."""
+
+import hashlib
+from pathlib import Path
+import os
+import pty
+import shutil
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+WASM = b"\x00asm\x01\x00\x00\x00"
+PLUGIN_SHA = "217e071b785981efda480b279d1a98e86da21971cf0bc7edd45f8b7c6359ab02"
+
+
+class UbuntuUserTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.repo = self.root / "checkout"
+        self.tools = self.root / "bin"
+        self.tools.mkdir()
+        self.account = self.root / "new user"
+        self.account.mkdir()
+        self.log = self.root / "calls"
+        for name in ("ubuntu", "zellij"):
+            shutil.copytree(ROOT / name, self.repo / name)
+        self.script = self.repo / "ubuntu/install.sh"
+        # Substitute the Ubuntu filesystem and plugin digest in the disposable checkout.
+        release = self.root / "os-release"
+        release.write_text("ID=ubuntu\nVERSION_CODENAME=noble\n")
+        source = self.script.read_text().replace("/etc/os-release", str(release))
+        source = source.replace("/usr/local/bin", str(self.tools))
+        self.script.write_text(source.replace(PLUGIN_SHA, hashlib.sha256(WASM).hexdigest()))
+        shutil.copy2(ROOT / "ubuntu/tom", self.tools / "tom")
+        (self.tools / "python3").symlink_to(sys.executable)
+        self.env = dict(HOME=str(self.account), PATH=f"{self.tools}:/usr/bin:/bin",
+                        FIXTURE=str(self.repo), LOG=str(self.log), TMPDIR=str(self.root))
+        for name in ("sudo", "apt", "apt-get", "systemctl", "tailscale", "im-config", "pipx"):
+            self.stub(name, "exit 91")
+        for name in ("gawk", "eza", "fd", "rg", "fzf"):
+            self.stub(name, "exit 0")
+        self.stub("uname", "echo Linux")
+        self.stub("dpkg", "echo amd64")
+        self.stub("zellij", 'echo "zellij 0.45.1"')
+        self.stub("nvim", '[[ "$1" == --headless ]]')
+        self.stub("git", r'''
+case "$*" in
+  *leimouhong/dotfiles.git*) cp -R "$FIXTURE" "${!#}" ;;
+  *akinomyoga/ble.sh.git*) mkdir "${!#}" ;;
+  *) exit 92 ;;
+esac''')
+        self.stub("make", r'''
+[[ "$4" == "PREFIX=$HOME/.local" ]]
+mkdir -p "$HOME/.local/share/blesh"
+touch "$HOME/.local/share/blesh/ble.sh"''')
+        self.stub("curl", r'''
+out="${!#}"
+case "$out" in
+  */main/ubuntu/install.sh) cat "$FIXTURE/ubuntu/install.sh" ;;
+  */.agy.*/install.sh)
+    if [[ ${TEST_AGY:-} == html ]]; then
+      echo '<html>unavailable</html>' > "$out"
+      exit 0
+    fi
+    cat > "$out" <<'INSTALL'
+#!/bin/bash
+set -eu
+[[ "$1" == --dir ]]
+mkdir -p "$2"
+echo "bootstrap init" >> "$HOME/.bashrc"
+printf '#!/bin/bash\n[[ "$1" == --version ]] && echo 1.6.4\n' > "$2/agy"
+chmod +x "$2/agy"
+INSTALL
+    ;;
+  */zoxide-install.sh) echo '[[ "$1" == --sudo=false ]]' > "$out" ;;
+  */nvm-install.sh) echo 'echo "nvm() { return 0; }" > "$NVM_DIR/nvm.sh"' > "$out" ;;
+  */*.wasm) printf '\000asm\001\000\000\000' > "$out" ;;
+  *) exit 93 ;;
+esac''')
+        self.stub("uv", r'''
+case "$1 $2" in
+  "python install") ;;
+  "tool install")
+    ln -s /usr/bin/true "$UV_TOOL_BIN_DIR/pynvim-python"
+    ;;
+  *) exit 94 ;;
+esac''')
+        self.stub("npm", r'''
+[[ "$npm_config_prefix" == "$HOME/.local" ]]
+case "${!#}" in
+  @openai/codex@latest) name=codex ;;
+  @anthropic-ai/claude-code@latest) name=claude ;;
+  neovim|tree-sitter-cli) exit 0 ;;
+  *) exit 95 ;;
+esac
+printf '#!/bin/bash\nexit 0\n' > "$HOME/.local/bin/$name"
+chmod +x "$HOME/.local/bin/$name"''')
+
+    def stub(self, name, script):
+        binary = self.tools / name
+        binary.write_text('#!/bin/bash\nset -eu\necho "${0##*/} $*" >> "$LOG"\n' + script + "\n")
+        binary.chmod(0o755)
+
+    def install(self, *args, ok=True, **options):
+        result = subprocess.run(["bash", str(self.script), *args], cwd=self.root, env=self.env,
+                                capture_output=True, text=True, timeout=15, **options)
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return result
+
+    def test_new_account_and_repeat(self):
+        original = self.account / ".bashrc"
+        original.write_text("export MY_LOCAL_SETTING=1\n")
+        config = self.account / ".config"
+        for relative in ("nvim/init.lua", "zellij/config.kdl", "../.codex/config.toml"):
+            path = config / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("keep\n")
+        self.install("--user")
+        self.assertEqual((config / "tom/profile").read_text(), "computer\n")
+        self.assertIn(f'default_shell "{self.tools}/tom"', (config / "tom/zellij/config.kdl").read_text())
+        self.assertTrue((config / "nvim-tom/init.lua").exists())
+        for name in ("codex", "claude", "agy"):
+            self.assertTrue((self.account / ".local/bin" / name).exists())
+        original.write_text(original.read_text().replace("TOM_AUTO_START=0", "TOM_AUTO_START=1"))
+        self.install("--user")
+        self.assertIn("TOM_AUTO_START=1", original.read_text())
+        self.assertEqual(original.read_text().count("# >>> tom auto-start >>>"), 1)
+        self.assertNotIn("bootstrap init", original.read_text())
+        self.assertEqual(self.log.read_text().count("antigravity.google/cli/install.sh"), 1)
+        self.assertFalse(list((self.account / ".local/bin").glob(".agy.*")))
+        self.assertEqual(len(list(self.account.glob(".bashrc.backup.*"))), 1)
+        self.assertFalse(list(config.glob("nvim-tom.backup.*")))
+        for relative in ("nvim/init.lua", "zellij/config.kdl", "../.codex/config.toml"):
+            self.assertEqual((config / relative).read_text(), "keep\n")
+        result = subprocess.run(["tom", "-c", 'echo "$TOM_PROFILE $NVIM_APPNAME $ZELLIJ_CONFIG_DIR"'],
+                                env=self.env, text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout.strip(), f"computer nvim-tom {config}/tom/zellij")
+        self.assertNotRegex(self.log.read_text(), r"(?m)^(sudo|apt|apt-get|systemctl|tailscale|im-config|pipx) ")
+
+    def test_download_entry_and_interactive_user(self):
+        command = "bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubuntu/install.sh)"
+        master, slave = pty.openpty()
+        with os.fdopen(master, "wb", buffering=0) as keyboard, os.fdopen(slave, "rb") as tty:
+            keyboard.write(b"9\n3\n")
+            result = subprocess.run(["bash", "-c", command], cwd=self.root, env=self.env,
+                                    stdin=tty, text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("請輸入 1、2 或 3", result.stderr)
+        self.assertIn("Ubuntu / 新帳戶", result.stdout)
+        self.assertNotIn("\033[", result.stdout)
+        self.assertIn("leimouhong/dotfiles.git", self.log.read_text())
+        self.assertNotIn("Tailscale", result.stdout + result.stderr)
+        self.assertTrue((self.account / ".config/tom/bashrc").is_file())
+
+    def test_invalid_agy_download_leaves_no_binary_and_can_retry(self):
+        self.env["TEST_AGY"] = "html"
+        result = self.install("--user", ok=False)
+        self.assertIn("Antigravity CLI", result.stderr)
+        self.assertIn("部分工具需重試", result.stderr)
+        self.assertIn("bash <(curl -fsSL https://antigravity.google/cli/install.sh)", result.stderr)
+        self.assertFalse((self.account / ".local/bin/agy").exists())
+        self.assertTrue((self.account / ".config/tom/bashrc").exists())
+        del self.env["TEST_AGY"]
+        self.install("--user")
+        self.assertTrue((self.account / ".local/bin/agy").is_file())
+
+    def test_menu_respects_column_width_and_color_preferences(self):
+        def render(**env):
+            master, slave = pty.openpty()
+            with os.fdopen(master, "rb") as terminal, os.fdopen(slave, "wb") as output:
+                subprocess.run(["bash", str(self.script), "--help"], env=dict(self.env, TERM="xterm", **env),
+                               stdout=output, stderr=subprocess.PIPE, check=True, timeout=10)
+                return os.read(terminal.fileno(), 4096).decode()
+
+        self.assertIn("\033[1;36m", render(COLUMNS="80"))
+        compact = render(COLUMNS="38", NO_COLOR="1")
+        self.assertNotIn("\033[", compact)
+        self.assertIn("3) 新帳戶    免 sudo", compact)
+        rows = [line for line in self.install("--help").stdout.splitlines() if ") " in line and "--" in line]
+        self.assertEqual(len(rows), 3)
+        for columns in (("--", "--", "--"), ("系統", "系統", "僅個人"), ("需要", "需要", "免")):
+            widths = [sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1
+                          for ch in line[:line.index(column)]) for line, column in zip(rows, columns)]
+            self.assertEqual(len(set(widths)), 1, widths)
+
+    def test_two_accounts_share_tools_only(self):
+        self.install("--user")
+        first = self.account / ".config/tom/bashrc"
+        first.write_text("first account\n")
+        second = self.root / "second"
+        second.mkdir()
+        self.env["HOME"] = str(second)
+        self.env["XDG_CONFIG_HOME"] = str(second / "settings")
+        self.install("--user")
+        self.assertEqual(first.read_text(), "first account\n")
+        self.assertEqual((second / "settings/tom/bashrc").read_bytes(), (ROOT / "ubuntu/.bashrc").read_bytes())
+        self.assertEqual((self.tools / "tom").read_bytes(), (ROOT / "ubuntu/tom").read_bytes())
+        config = second / ".codex/config.toml"
+        self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("danger-full-access", config.read_text())
+        self.assertFalse((second / ".codex/auth.json").exists())
+
+    def test_missing_shared_tool_fails_before_install(self):
+        (self.tools / "tom").unlink()
+        result = self.install("--user", ok=False)
+        self.assertIn("缺少共用工具", result.stderr)
+        self.assertNotIn("sudo ", self.log.read_text())
+        self.assertEqual(list(self.account.iterdir()), [])
+
+    def test_reject_shared_bashrc_and_config(self):
+        shared = self.root / "shared"
+        shared.mkdir()
+        external = shared / "bashrc"
+        external.write_text("keep\n")
+        link = self.account / ".bashrc"
+        link.symlink_to(external)
+        self.assertIn("核對路徑", self.install("--user", ok=False).stderr)
+        link.unlink()
+        self.env["XDG_CONFIG_HOME"] = str(shared)
+        self.assertIn("核對路徑", self.install("--user", ok=False).stderr)
+        self.assertEqual(external.read_text(), "keep\n")
+        self.assertEqual(list(shared.iterdir()), [external])
+
+    def test_existing_robot_keeps_its_profile(self):
+        profile = self.account / ".config/tom/profile"
+        profile.parent.mkdir(parents=True)
+        profile.write_text("robot\n")
+        self.install("--user")
+        self.assertEqual(profile.read_text(), "robot\n")
+
+    def test_user_cleanup_is_confined_to_account(self):
+        suffix = ".backup.20261225_010203.AbCd12"
+        backup = self.account / (".bashrc" + suffix)
+        backup.touch()
+        other = self.root / "other" / "tom"
+        other.mkdir(parents=True)
+        external = other / ("bashrc" + suffix)
+        external.touch()
+        (self.account / ".config").symlink_to(other.parent)
+        self.stub("brew", "exit 96")
+        command = ["bash", str(ROOT / "scripts/clean-backups.sh"), "--user"]
+        for flag in (["--dry-run"], []):
+            result = subprocess.run(command + flag, env=self.env, capture_output=True,
+                                    text=True, check=True, timeout=10)
+            self.assertIn(str(backup), result.stdout)
+            self.assertNotIn(str(external), result.stdout)
+            self.assertEqual(backup.exists(), bool(flag))
+            self.assertTrue(external.exists())
+        self.assertFalse(self.log.exists())
+
+    def test_profiles_are_exclusive_and_full_modes_enter_system_setup(self):
+        for flag in ("--computer", "--robot"):
+            self.assertIn("只選擇一種", self.install("--user", flag, ok=False).stderr)
+            self.install(flag, ok=False)
+        self.assertEqual(self.log.read_text().count("sudo apt update -qq"), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

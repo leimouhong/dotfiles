@@ -3,18 +3,30 @@ set -euo pipefail
 
 usage() {
   cat <<'HELP'
-bash mac/install.sh [--config-only | --preview | --zellij-only] [--defaults] [--tailscale]
-預設安裝 Brewfile、開發工具及個人配置。--config-only 跳過軟件安裝。
---preview 只預覽配置。--defaults 套用 Finder／Dock 偏好。
-完整安裝最後會詢問是否啟用 Tailscale。--tailscale 跳過這一問，直接啟用連線。
-連線後可選用 Hetzner 出口節點並允許存取本地 LAN。按 Enter 保留目前出口設定。
+
+  dotfiles / macOS
+
+  bash mac/install.sh [選項]
+
+  預設             安裝 Brewfile、開發工具及個人配置
+  --preview        預覽配置變更
+  --config-only    驗證、備份及套用個人配置
+  --zellij-only    安裝 Zellij 及其配置
+
+  完整安裝可加上
+  --defaults       套用 Finder 和 Dock 偏好
+  --tailscale      直接啟用連線，再詢問是否使用 Hetzner
 HELP
 }
 
 confirm() {
-  local answer
+  local answer label='[選擇]'
   [[ -t 0 ]] || return 1
-  read -r -p "$1 [y/N] " answer && [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]
+  if [[ -t 2 && ${TERM:-dumb} != dumb && -z ${NO_COLOR+x} ]]; then
+    label=$'\033[1;36m[選擇]\033[0m'
+  fi
+  if [[ -n ${2:-} ]]; then printf '  [提示]  %s\n' "$2" >&2; fi
+  read -r -p "  $label  $1 [y/N] " answer && [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]
 }
 
 mode=full
@@ -207,8 +219,8 @@ if [[ $mode == full ]] && { [[ $network == yes ]] || confirm '是否安裝並啟
     client=(env TAILSCALE_BE_CLI=1 "$app/Contents/MacOS/Tailscale")
   fi
   "${client[@]}" up
-  if confirm '是否使用 Hetzner（100.78.131.72）作為出口節點並允許存取本地 LAN？N 保留目前設定。'; then
+  if confirm '使用 Hetzner 作為出口節點？' '選用 100.78.131.72 會同時允許本地 LAN 存取，按 Enter 沿用目前出口。'; then
     "${client[@]}" set --exit-node=100.78.131.72 --exit-node-allow-lan-access=true
-    echo '已選用 Hetzner，並允許存取本地 LAN。'
+    echo '  [完成]  已選用 Hetzner，並允許存取本地 LAN。'
   fi
 fi

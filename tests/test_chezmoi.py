@@ -85,6 +85,22 @@ class ChezmoiTests(unittest.TestCase):
             self.assertIn("desktop", shell)
 
     @ON_MAC
+    def test_git_ignore_preserves_local_rules(self):
+        ignore = self.home / ".config/git/ignore"
+        ignore.parent.mkdir(parents=True)
+        ignore.write_text("*.local.md")
+        self.installer("--preview")
+        managed = self.cmd("chezmoi", "managed", "--include=files").splitlines()
+        self.assertIn(".config/git/ignore", managed)
+        self.assertEqual(ignore.read_text(), "*.local.md")
+        # Accept the first takeover of this existing fixture without a TTY.
+        self.cmd("chezmoi", "apply", "--force", str(ignore))
+        self.assertEqual(ignore.read_text(), "*.local.md\n**/.claude/settings.local.json\n")
+        with ignore.open("a") as output:
+            output.write("notes.tmp\n")
+        self.assertEqual(self.cmd("chezmoi", "diff", str(ignore)), "")
+
+    @ON_MAC
     def test_existing_private_configuration_and_conflict(self):
         for name in (".codex/config.toml", ".codex/auth.json", ".claude/settings.json",
                      ".claude/keybindings.json", ".ssh/config", ".gitconfig", ".zshrc"):

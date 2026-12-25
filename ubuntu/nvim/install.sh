@@ -18,7 +18,7 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 # 支援直接執行本地腳本，也支援 bash <(curl ...)。
 if [[ ! -f "$SOURCE_DIR/init.lua" ]]; then
-  echo "==> 從 dotfiles 下載個人 LazyVim 設定"
+  echo "  [下載]  LazyVim 個人設定"
   git clone -q --depth 1 https://github.com/leimouhong/dotfiles.git "$WORK_DIR/dotfiles"
   SOURCE_DIR="$WORK_DIR/dotfiles/ubuntu/nvim/config"
 fi
@@ -29,6 +29,10 @@ if [[ ! -f "$SOURCE_DIR/init.lua" || ! -f "$SOURCE_DIR/lua/config/lazy.lua" || !
 fi
 
 # 先完成複製，再移動既有設定，避免下載或複製失敗影響原有環境。
+if [[ -d "$CONFIG_DIR" && ! -L "$CONFIG_DIR" ]] && diff -qr "$SOURCE_DIR" "$CONFIG_DIR" >/dev/null; then
+  echo "  [略過]  LazyVim 設定已是目前版本。"
+  exit 0
+fi
 mkdir "$WORK_DIR/config"
 cp -R "$SOURCE_DIR/." "$WORK_DIR/config/"
 
@@ -36,7 +40,7 @@ BACKUP_DIR=""
 if [[ -e "$CONFIG_DIR" || -L "$CONFIG_DIR" ]]; then
   BACKUP_DIR="$(mktemp -d "$CONFIG_HOME/nvim-tom.backup.$(date +%Y%m%d_%H%M%S).XXXXXX")"
   mv "$CONFIG_DIR" "$BACKUP_DIR/nvim"
-  echo "   已備份原有設定至 $BACKUP_DIR/nvim"
+  echo "  [備份]  LazyVim  $BACKUP_DIR/nvim"
 fi
 
 if ! mv "$WORK_DIR/config" "$CONFIG_DIR"; then
@@ -48,6 +52,5 @@ if ! mv "$WORK_DIR/config" "$CONFIG_DIR"; then
   exit 1
 fi
 
-echo "✅ 已套用個人 LazyVim 設定至 $CONFIG_DIR"
-echo "   執行 tom 後開啟 nvim（或 NVIM_APPNAME=nvim-tom nvim）。"
-echo "   等待外掛安裝完成，再執行 :Lazy restore 與 :LazyHealth。"
+echo "  [完成]  LazyVim  $CONFIG_DIR"
+echo "  [提示]  進入 tom 後執行 nvim，首次載入後可用 :LazyHealth 檢查。"

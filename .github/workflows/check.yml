@@ -22,4 +22,6 @@ jobs:
       - if: runner.os == 'macOS'
         run: |
           shellcheck mac/install.sh mac/defaults.sh
+          shellcheck ubuntu/install.sh ubuntu/tom ubuntu/nvim/install.sh zellij/install.sh scripts/clean-backups.sh
+          shellcheck --severity=warning ubuntu/.bashrc
           gitleaks dir --redact --no-banner .
