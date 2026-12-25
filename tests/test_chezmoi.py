@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,9 @@ class ChezmoiTests(unittest.TestCase):
         for name in ("home", "mac", "ubuntu/nvim/config", "zellij"):
             shutil.copytree(ROOT / name, self.repo / name)
         shutil.copyfile(ROOT / ".chezmoiroot", self.repo / ".chezmoiroot")
+        installer = self.repo / "mac/install.sh"
+        self.assertIn(DIGEST, installer.read_text())
+        installer.write_text(installer.read_text().replace(DIGEST, hashlib.sha256(WASM).hexdigest()))
         self.asset = self.tmp / "asset.wasm"
         self.asset.write_bytes(WASM)
         manifest = self.repo / "home/dot_config/zellij/.chezmoiexternal.toml.tmpl"
@@ -56,6 +60,62 @@ class ChezmoiTests(unittest.TestCase):
 
     def installer(self, mode="--config-only", **kwargs):
         return self.cmd("bash", "mac/install.sh", mode, **kwargs)
+
+    def test_standalone_check_covers_brewfile(self):
+        # The raw installer has no checkout. Keep its offline inventory in sync with Brewfile.
+        source = (self.repo / "mac/install.sh").read_text()
+        manifest = (self.repo / "mac/Brewfile").read_text()
+        groups = re.findall(r"for item in (.*?); do", source, re.S)
+        self.assertEqual(len(groups), 2)
+        for kind, items in zip(("brew", "cask"), groups):
+            declared = set(re.findall(rf'^{kind} "([^"]+)"', manifest, re.M))
+            checked = {item.split(":")[-1] for item in items.replace("\\", "").split()}
+            self.assertEqual(declared, checked)
+
+    @ON_MAC
+    def test_check_download_repairs_only_missing_cask(self):
+        self.installer()
+        tools = self.home / ".local/bin"
+        tools.mkdir(parents=True, exist_ok=True)
+        for directory in ("Applications/Ghostty.app", "opt/zinit", "Caskroom/font-jetbrains-mono-nerd-font", ".nvm"):
+            (self.home / directory).mkdir(parents=True, exist_ok=True)
+        (self.home / ".nvm/nvm.sh").write_text("exit 93\n")
+        (self.home / "opt/zinit/zinit.zsh").touch()
+        for cmd in ("chezmoi", "bat", "btop", "dust", "delta", "uv", "eza", "fzf", "fd", "zoxide",
+                    "starship", "fastfetch", "rg", "nvim", "tree-sitter", "lazygit", "zellij", "codex",
+                    "claude", "node", "npm", "neovim-node-host", "pynvim-python"):
+            (tools / cmd).symlink_to("/usr/bin/true")
+        log = self.home / "installs"
+        brew = tools / "brew"
+        brew.write_text("""#!/bin/bash
+if [[ $1 == --prefix ]]; then echo "$HOME"; exit 0; fi
+echo "$*" >> "$HOME/installs"
+[[ $* == 'install --cask antigravity-cli' ]] || exit 99
+ln -s /usr/bin/true "$HOME/.local/bin/agy"
+""")
+        brew.chmod(0o755)
+        env = dict(self.env, PATH="/usr/bin:/bin", TERM="xterm")
+        command = 'bash <(cat mac/install.sh) --check'
+        self.assertIn("Tools            Missing agy", self.cmd("bash", "-c", command, env=env, ok=False))
+        self.assertFalse(log.exists())
+        for answer in (b"\n", b"y\n"):
+            master, slave = pty.openpty()
+            with os.fdopen(master, "wb", buffering=0) as keyboard, os.fdopen(slave, "rb") as tty:
+                keyboard.write(answer)
+                proc = subprocess.run(["bash", "-c", command], env=env, stdin=tty, cwd=self.repo,
+                                      text=True, capture_output=True, timeout=15)
+            self.assertEqual(proc.stderr.count("[y/N]"), 1)
+            self.assertNotIn("\033[", proc.stdout + proc.stderr)
+            if answer == b"\n":
+                self.assertEqual(proc.returncode, 1)
+                self.assertFalse(log.exists())
+            else:
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertIn("Checking again", proc.stdout)
+        self.assertIn("[OK]", self.installer("--check", env=env))
+        self.assertEqual(log.read_text(), "install --cask antigravity-cli\n")
+        self.cmd("bash", "mac/install.sh", "--check", "--defaults", env=env, ok=False)
+        self.cmd("bash", "mac/install.sh", "--check", "--tailscale", env=env, ok=False)
 
     def test_linux_and_robot_own_no_chezmoi_targets(self):
         self.cmd("chezmoi", "-S", str(self.repo), "init")
@@ -186,19 +246,19 @@ class ChezmoiTests(unittest.TestCase):
         self.cmd("git", "config", "--file", str(config), "core.excludesFile", str(legacy))
         before = config.read_bytes()
         legacy.write_text(".DS_Store\nprivate.txt\n")
-        self.assertIn("保留自訂", self.installer())
+        self.assertIn("Keeping custom core.excludesFile", self.installer())
         self.assertEqual(legacy.read_text(), ".DS_Store\nprivate.txt\n")
         legacy.unlink()
         other = self.tmp / "other-ignore"
         other.write_text(".DS_Store\n")
         legacy.symlink_to(other)
-        self.assertIn("保留自訂", self.installer())
+        self.assertIn("Keeping custom core.excludesFile", self.installer())
         self.assertTrue(legacy.is_symlink())
         legacy.unlink()
         legacy.write_text(".DS_Store\n")
         with (self.home / ".config/git/ignore").open("a") as f:
             f.write("!.DS_Store\n")
-        self.assertIn("保留原有", self.installer())
+        self.assertIn("Keeping the original core.excludesFile", self.installer())
         self.assertTrue(legacy.exists())
         self.assertEqual(config.read_bytes(), before)
 
@@ -335,7 +395,7 @@ esac
         config = self.home / ".config/chezmoi/chezmoi.toml"
         config.parent.mkdir(parents=True)
         config.write_text(f'sourceDir = "{other}"\n')
-        self.assertIn("已有其他", self.installer(ok=False))
+        self.assertIn("Another chezmoi source", self.installer(ok=False))
         self.assertEqual(config.read_text(), f'sourceDir = "{other}"\n')
         self.assertFalse((self.home / ".zshrc").exists())
 

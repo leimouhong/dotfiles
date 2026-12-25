@@ -1,6 +1,22 @@
 # dotfiles
 
-[安裝](#安裝) · [Mac 更新](#mac-更新) · [Ubuntu 使用](#ubuntu-使用) · [Tailscale](#tailscale) · [清理備份](#清理備份)
+[檢查與補裝](#檢查與補裝) · [安裝](#安裝) · [Mac 更新](#mac-更新) · [Ubuntu 使用](#ubuntu-使用) · [Tailscale](#tailscale) · [清理備份](#清理備份)
+
+## 檢查與補裝
+
+已安裝的機器可直接檢查，無需重裝。選一條在目標帳戶執行。
+
+```bash
+# Mac
+bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/mac/install.sh) --check
+
+# Ubuntu 電腦或機器人
+bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubuntu/install.sh) --check
+```
+
+列出缺少的工具、主要配置及服務狀態。輸入 **y** 才補裝缺少的工具和套件，完成後再檢查。按 Enter 或非互動執行只檢查。保留既有配置與 Tailscale 設定。服務狀態只提示，新裝的系統套件可能自行啟動服務。
+
+Ubuntu 依 `tom` 記錄判斷設備，無記錄時只檢查目前帳戶。可在指令末尾加 `--computer` 或 `--robot` 指定設備，或加 `--user` 限定個人補裝（免 sudo）。仍有缺漏時回傳非零狀態。
 
 ## 安裝
 
