@@ -28,7 +28,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubu
 bash <(curl -fsSL https://raw.githubusercontent.com/leimouhong/dotfiles/main/ubuntu/install.sh) --user
 ```
 
-**新增帳戶**　電腦已做過完整安裝時，登入新帳戶執行 `--user`，完成後輸入 `tom`。安裝器沿用共用的 `/usr/local/bin/tom`、fzf、eza、Neovim 和 Zellij 等工具，缺少必要工具時會列出清單並停止。個人設定和工具目錄須位於該帳戶的家目錄內。
+**已配置的 Ubuntu 電腦**　現有帳戶可繼續使用，無需重裝。新增帳戶時，登入該帳戶執行 `--user`，完成後輸入 `tom`。安裝器沿用共用的 `/usr/local/bin/tom`、fzf、eza、Neovim 和 Zellij 等工具，缺少必要工具時會列出清單並停止。個人設定和工具目錄須位於該帳戶的家目錄內。
 
 `--user` 會設定 Bash、ble.sh、zoxide、LazyVim、Zellij、nvm、uv Python 3.12、Neovim providers 和下表的三個 AI 工具。npm 套件安裝在 `~/.local`。各帳戶自行登入，沿用系統現有的桌面、服務與網路設定。
 
@@ -45,16 +45,6 @@ Ubuntu 選單會隨終端寬度調整。要用純文字顯示，可執行 `NO_CO
 | keyd | 安裝、套用映射並開機自啟 | 不安裝 |
 
 機器人保留系統 Python、ROS 及廠商設定，個人工具使用 uv 的獨立環境。Ubuntu 以 npm 安裝 Claude Code，並用 Google 官方安裝器驗證及部署 `agy` 到 `~/.local/bin`。兩者安裝失敗時會顯示重試提示並傳回非零狀態。
-
-**已安裝過的帳戶**　原有環境能正常使用就不用重跑安裝器。只缺 `agy` 時，依平台選一條指令，完成後用 `agy --version` 驗證。直接使用 Google 安裝器可能會調整個人 Shell 的 PATH。
-
-```bash
-# Ubuntu
-bash <(curl -fsSL https://antigravity.google/cli/install.sh)
-
-# macOS
-brew install --cask antigravity-cli
-```
 
 ## Mac 配置與更新
 
